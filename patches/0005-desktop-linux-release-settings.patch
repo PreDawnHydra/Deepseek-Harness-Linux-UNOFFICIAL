@@ -1,5 +1,5 @@
 diff --git a/.gitignore b/.gitignore
-index 7024b069d8..a208663440 100644
+index ca0e8cfed2..7fd74046d9 100644
 --- a/.gitignore
 +++ b/.gitignore
 @@ -2,6 +2,7 @@ CLAUDE.local.md

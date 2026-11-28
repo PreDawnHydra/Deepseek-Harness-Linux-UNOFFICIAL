@@ -18,8 +18,8 @@ This port is for people who want the native Desktop window, tray and bundled run
 
 | | |
 |---|---|
-| Upstream tag | `dsh-v0.2.3-alpha.2` |
-| Upstream commit | `4b399c39a6d1479cd84ca591b4d7c88e24d38a96` |
+| Upstream tag | `dsh-v0.2.3-alpha.3` |
+| Upstream commit | `841f76d3c51966375ebed9b25512ebce4ac02079` |
 
 The pin lives in [`upstream.env`](upstream.env).
 
@@ -40,7 +40,7 @@ The app keeps its data in `~/.dsh/profiles/desktop`, the same layout as on macOS
 Installed copies keep themselves current with DeepSeek's releases, and nobody has to rebuild anything.
 
 1. **Tracking upstream.** The [`track-upstream`](.github/workflows/track-upstream.yml) workflow checks DeepSeek's `dsh-v*` tags every six hours. When a newer tag appears, it checks that the patch series still applies, moves the pin in `upstream.env`, builds x64 and arm64, and publishes a release here. If a patch no longer applies, it opens an issue and ships nothing.
-2. **Updating installed apps.** Upstream's own updater (the same check, download and restart flow macOS and Windows use, plus **Check for Updates** in the app menu) is enabled on Linux by patch 0020. It polls `releases/latest/download/nightly-linux.yml` (or `nightly-linux-arm64.yml`) in this repo.
+2. **Updating installed apps.** Upstream's own updater (the same check, download and restart flow macOS and Windows use, plus **Check for Updates** in the app menu) is enabled on Linux by patch 0020. It polls `releases/latest/download/stable-linux.yml` (or `stable-linux-arm64.yml`) in this repo, or the `nightly-` files once Nightly is picked under Settings → General.
    - **AppImage:** the file replaces itself in place. Keep it somewhere you can write to, such as `~/Applications`.
    - **deb / rpm:** the new package downloads and installs after a password prompt (pkexec).
    - **Update channel:** the Stable / Nightly choice under Settings → General works, but this port has one release stream, so both channels get the same builds. Each release carries matching `stable-linux*.yml` files for that.
@@ -67,7 +67,7 @@ Set `DSH_DESKTOP_LINUX_MAINTAINER="Name <email>"` to change the deb/rpm maintain
 
 ## What the patches change
 
-All changes are scoped to the Linux build. 0001–0020 keep the app 1:1 with the official one; 0021 is the one deliberate addition.
+All changes are scoped to the Linux build. 0001–0020 and 0022 keep the app 1:1 with the official one; 0021 is the one deliberate addition.
 
 | Patch | What it does |
 |---|---|
@@ -84,6 +84,7 @@ All changes are scoped to the Linux build. 0001–0020 keep the app 1:1 with the
 | 0016 | Draw the same in-page caption menubar Windows uses, and hide the native menu bar |
 | 0020 | Turn on upstream's electron-updater for Linux when an https feed is configured (AppImage in place, deb/rpm through pkexec) |
 | 0021 | Add a **Don't ask again** checkbox to the welcome screen's API-key page, so **Set up later** can skip the sign-in prompt on every launch. Saving a key clears it. Signing out still shows the welcome screen. |
+| 0022 | Give Linux a wire name in the update feed's request headers, which upstream's provider otherwise refuses on every check |
 
 Numbers 0014, 0015, 0018 and 0019 are intentionally unused.
 
