@@ -108,10 +108,10 @@ index d17c68bd2a..0efc513165 100644
        throw new Error('desktop package: Linux artifacts are unsigned; pass --unsigned')
      }
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 152d7c0d91..5f09e2742e 100644
+index 2b29071490..3b5a853832 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -24,7 +24,7 @@ import { resolveDesktopAutoUpdateConfig } from '@deepseek-ai/dsh-desktop-publish
+@@ -28,7 +28,7 @@ import {
  import { resolveDesktopBuildCommit } from './desktop-build-commit.mjs'
  import { resolveDesktopBuildVersion } from './desktop-build-version.mjs'
  import { desktopPlatformEmbedsPolicy, resolveDesktopPolicyEnvironment } from './desktop-policy-environment.mjs'
@@ -120,7 +120,7 @@ index 152d7c0d91..5f09e2742e 100644
  import { desktopArtifactOutput, desktopTargetBuildPaths, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
  import { installWindowsDirectoryInstaller } from './windows-directory-installer.mjs'
  import { preserveWindowsRuntimeSignature, signWindowsCode } from './windows-runtime-signature.mjs'
-@@ -74,6 +74,10 @@ export function createElectronBuilderConfig(
+@@ -76,6 +76,10 @@ export function createElectronBuilderConfig(
      : undefined
    const linuxFormats = resolvedPlatform === 'linux' ? resolveDesktopLinuxFormats(env) : undefined
    const linuxPackages = linuxFormats === undefined ? undefined : resolveDesktopLinuxPackageMetadata(env, linuxFormats)
@@ -131,7 +131,7 @@ index 152d7c0d91..5f09e2742e 100644
    if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
    const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
    if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
-@@ -316,6 +320,9 @@ export function createElectronBuilderConfig(
+@@ -320,6 +324,9 @@ export function createElectronBuilderConfig(
        differentialPackage: true,
      },
      detectUpdateChannel: false,
