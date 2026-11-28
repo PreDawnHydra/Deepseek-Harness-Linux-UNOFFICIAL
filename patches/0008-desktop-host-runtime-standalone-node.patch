@@ -459,6 +459,19 @@ index c279d85395..e05392f4db 100644
          primaryRuntime, onFailure: (error) => { failures.push(error) },
        })
        const { url, authenticationCookie: cookie } = await host.start()
+diff --git a/apps/desktop/tests/shared-texture-channel.spec.ts b/apps/desktop/tests/shared-texture-channel.spec.ts
+index 433d12a41a..7ddf211c29 100644
+--- a/apps/desktop/tests/shared-texture-channel.spec.ts
++++ b/apps/desktop/tests/shared-texture-channel.spec.ts
+@@ -29,7 +29,7 @@ function hostWith(
+   mkdirSync(join(packageRoot, 'lib'), { recursive: true })
+   writeFileSync(join(packageRoot, 'package.json'), '{"name":"@deepseek-ai/dsh-desktop-host","type":"module"}\n')
+   writeFileSync(join(packageRoot, 'lib', 'index.js'), source)
+-  const host = new DesktopHostProcess(process.execPath, runtime, runtime, {
++  const host = new DesktopHostProcess({ executable: process.execPath, electron: true }, runtime, runtime, {
+     onFailure, channels: [createSharedTextureChannel(handle)],
+   })
+   hosts.push(host)
 diff --git a/apps/desktop/tests/welcome-flow.e2e.ts b/apps/desktop/tests/welcome-flow.e2e.ts
 index 1ef5d94d93..e068481138 100644
 --- a/apps/desktop/tests/welcome-flow.e2e.ts
