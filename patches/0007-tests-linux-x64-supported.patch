@@ -1,5 +1,5 @@
 diff --git a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-index 3e333b7f02..1f86a5cb05 100644
+index dc951cfe..9e06e8bd 100644
 --- a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
 +++ b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
 @@ -110,8 +110,11 @@ describe('desktop auto-update environment', () => {
@@ -17,7 +17,7 @@ index 3e333b7f02..1f86a5cb05 100644
  
    it('uses stable metadata by default and nightly metadata when explicitly selected', () => {
 diff --git a/apps/desktop/tests/desktop-build-paths.spec.ts b/apps/desktop/tests/desktop-build-paths.spec.ts
-index f9891ebb9c..5631a5dc8b 100644
+index f9891ebb..5631a5dc 100644
 --- a/apps/desktop/tests/desktop-build-paths.spec.ts
 +++ b/apps/desktop/tests/desktop-build-paths.spec.ts
 @@ -1,6 +1,7 @@
@@ -60,7 +60,7 @@ index f9891ebb9c..5631a5dc8b 100644
    })
  })
 diff --git a/apps/desktop/tests/package-target.spec.ts b/apps/desktop/tests/package-target.spec.ts
-index ba647d76ac..c486ccd3bb 100644
+index ba647d76..c486ccd3 100644
 --- a/apps/desktop/tests/package-target.spec.ts
 +++ b/apps/desktop/tests/package-target.spec.ts
 @@ -26,7 +26,16 @@ describe('desktop package target', () => {

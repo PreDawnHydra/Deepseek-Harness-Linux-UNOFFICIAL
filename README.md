@@ -18,8 +18,8 @@ This port is for people who want the native Desktop window, tray and bundled run
 
 | | |
 |---|---|
-| Upstream tag | `dsh-v0.2.3-alpha.3` |
-| Upstream commit | `841f76d3c51966375ebed9b25512ebce4ac02079` |
+| Upstream tag | `dsh-v0.2.3-alpha.4` |
+| Upstream commit | `da0d9842537f4ce472691d53ad9467eaa5a0b0a8` |
 
 The pin lives in [`upstream.env`](upstream.env).
 
@@ -39,7 +39,7 @@ The app keeps its data in `~/.dsh/profiles/desktop`, the same layout as on macOS
 
 Installed copies keep themselves current with DeepSeek's releases, and nobody has to rebuild anything.
 
-1. **Tracking upstream.** The [`track-upstream`](.github/workflows/track-upstream.yml) workflow checks DeepSeek's `dsh-v*` tags every six hours. When a newer tag appears, it checks that the patch series still applies, moves the pin in `upstream.env`, builds x64 and arm64, and publishes a release here. If a patch no longer applies, it opens an issue and ships nothing.
+1. **Tracking upstream.** The [`track-upstream`](.github/workflows/track-upstream.yml) workflow checks DeepSeek's `dsh-v*` tags every six hours. When a newer tag appears, it checks that the patch series still applies, moves the pin in `upstream.env`, builds x64 and arm64, and publishes a release here. If upstream only changed code next to the patches, it re-anchors them with a three-way merge (`scripts/rebase-patches.sh`), builds the result and opens a pull request; merge it and the next run publishes the release. If a patch changes lines upstream also changed, it opens an issue and ships nothing.
 2. **Updating installed apps.** Upstream's own updater (the same check, download and restart flow macOS and Windows use, plus **Check for Updates** in the app menu) is enabled on Linux by patch 0020. It polls `releases/latest/download/stable-linux.yml` (or `stable-linux-arm64.yml`) in this repo, or the `nightly-` files once Nightly is picked under Settings → General.
    - **AppImage:** the file replaces itself in place. Keep it somewhere you can write to, such as `~/Applications`.
    - **deb / rpm:** the new package downloads and installs after a password prompt (pkexec).
@@ -100,6 +100,6 @@ To ship a change to the patches before DeepSeek's next release, run Actions → 
 
 The tracker normally does this for you. When it opens a "patches no longer apply" issue:
 
-1. Change `UPSTREAM_TAG` and `UPSTREAM_COMMIT` in `upstream.env`.
-2. `REFRESH=1 ./scripts/fetch-upstream.sh && ./scripts/apply-patches.sh --check`
+1. `REFRESH=1 ./scripts/fetch-upstream.sh <new-tag> && ./scripts/rebase-patches.sh` re-anchors every patch it can and names the first one that truly conflicts.
+2. Change `UPSTREAM_TAG` and `UPSTREAM_COMMIT` in `upstream.env`, then `./scripts/apply-patches.sh --check`.
 3. Fix any patch that no longer applies, regenerate it with `git -C upstream diff -- <files>`, and push. The next tracker run publishes the release.

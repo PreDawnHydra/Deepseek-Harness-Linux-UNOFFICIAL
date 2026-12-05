@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 3478a30167..56fa1c9b71 100644
+index 3d820102..9ceb6791 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -27,7 +27,8 @@ import {
@@ -27,7 +27,7 @@ index 3478a30167..56fa1c9b71 100644
    if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
    const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
    if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
-@@ -116,6 +123,10 @@ export function createElectronBuilderConfig(
+@@ -119,6 +126,10 @@ export function createElectronBuilderConfig(
        dshDesktopAppId: appId,
        dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
        ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
@@ -38,7 +38,7 @@ index 3478a30167..56fa1c9b71 100644
        ...buildVersion === productVersion ? {} : { version: buildVersion },
        ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
      },
-@@ -125,7 +136,10 @@ export function createElectronBuilderConfig(
+@@ -128,7 +139,10 @@ export function createElectronBuilderConfig(
      // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
      artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
      directories: { output: output.directory },
@@ -50,7 +50,7 @@ index 3478a30167..56fa1c9b71 100644
      electronDist: buildPaths.electron,
      electronFuses: { runAsNode: true },
      beforeBuild: async () => {
-@@ -259,9 +273,38 @@ export function createElectronBuilderConfig(
+@@ -262,9 +276,38 @@ export function createElectronBuilderConfig(
        target: ['nsis'],
      },
      linux: {

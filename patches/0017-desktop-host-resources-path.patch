@@ -1,5 +1,5 @@
 diff --git a/apps/desktop-host/src/index.ts b/apps/desktop-host/src/index.ts
-index f1d1d1b4aa..bfa22595ad 100644
+index f1d1d1b4..bfa22595 100644
 --- a/apps/desktop-host/src/index.ts
 +++ b/apps/desktop-host/src/index.ts
 @@ -20,6 +20,18 @@ import { installOperationDiagnostics } from './operation-diagnostics.ts'
@@ -22,7 +22,7 @@ index f1d1d1b4aa..bfa22595ad 100644
    const runId = randomUUID() as PluginOperationRunId
    const authentication = receiveDesktopSecret(process)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 317661a6bb..ed35f80286 100644
+index 1b9d5450..38c552e3 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -205,6 +205,8 @@ interface RuntimeResources {
@@ -43,7 +43,7 @@ index 317661a6bb..ed35f80286 100644
  }
  
  function developmentPrimaryRuntime(): string {
-@@ -550,7 +552,14 @@ async function main(): Promise<void> {
+@@ -553,7 +555,14 @@ async function main(): Promise<void> {
      owner => isMandatory() || updateOverlays.input(owner).blocked)
    const backend = new DesktopBackendController((onFailure) => {
      const host = new DesktopHostProcess(
@@ -60,7 +60,7 @@ index 317661a6bb..ed35f80286 100644
        environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },
        primaryRuntime,
 diff --git a/apps/desktop/src/node-environment.ts b/apps/desktop/src/node-environment.ts
-index 63144b4b62..2b08e88a4c 100644
+index 63144b4b..2b08e88a 100644
 --- a/apps/desktop/src/node-environment.ts
 +++ b/apps/desktop/src/node-environment.ts
 @@ -12,6 +12,13 @@ export interface DesktopNodeRuntime {
@@ -89,7 +89,7 @@ index 63144b4b62..2b08e88a4c 100644
        DSH_DESKTOP_NODE_EXECUTABLE: runtime.executable,
        PATH: `${bin}${delimiter}${environment.PATH ?? ''}`,
 diff --git a/apps/desktop/tests/host-process.spec.ts b/apps/desktop/tests/host-process.spec.ts
-index c1776b5a0b..310fd35658 100644
+index c1776b5a..310fd356 100644
 --- a/apps/desktop/tests/host-process.spec.ts
 +++ b/apps/desktop/tests/host-process.spec.ts
 @@ -21,6 +21,7 @@ const hosts: DesktopHostProcess[] = []
@@ -138,7 +138,7 @@ index c1776b5a0b..310fd35658 100644
  
    it.each([
 diff --git a/apps/desktop/tests/node-environment.spec.ts b/apps/desktop/tests/node-environment.spec.ts
-index 282ca17571..0fe9666abe 100644
+index 282ca175..0fe9666a 100644
 --- a/apps/desktop/tests/node-environment.spec.ts
 +++ b/apps/desktop/tests/node-environment.spec.ts
 @@ -28,6 +28,21 @@ it('marks a standalone Host runtime as not Electron for the package scripts it l
