@@ -1,9 +1,9 @@
 diff --git a/apps/desktop/src/updates/electron-updater/provider.ts b/apps/desktop/src/updates/electron-updater/provider.ts
-index 13070f8b33..81ac873dc2 100644
+index 0e8f37a3..05269a78 100644
 --- a/apps/desktop/src/updates/electron-updater/provider.ts
 +++ b/apps/desktop/src/updates/electron-updater/provider.ts
 @@ -10,7 +10,7 @@ import type { DesktopUpdateConfigVersion } from '../../update-settings.ts'
- /** Origin of the active update channel: locked default stable vs unlocked explicit user selection. */
+ /** Nightly unlock eligibility: `default` before unlock, `explicit` afterward, regardless of selected channel. */
  export type DesktopChannelSource = 'default' | 'explicit'
  /** Platform identifier sent on feed metadata requests, matching Platform client headers. */
 -export type DesktopFeedPlatform = 'desktop-mac' | 'desktop-win'
@@ -21,7 +21,7 @@ index 13070f8b33..81ac873dc2 100644
  }
  
 diff --git a/apps/desktop/tests/update-provider.spec.ts b/apps/desktop/tests/update-provider.spec.ts
-index 0c8d9dfa52..5727a57f36 100644
+index 03ffc49f..9abb599c 100644
 --- a/apps/desktop/tests/update-provider.spec.ts
 +++ b/apps/desktop/tests/update-provider.spec.ts
 @@ -53,7 +53,8 @@ describe('desktop feed metadata headers', () => {

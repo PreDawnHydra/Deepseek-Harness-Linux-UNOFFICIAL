@@ -1,7 +1,8 @@
 name: track-upstream
 # Every six hours: find DeepSeek's newest dsh-v* release tag, move the pin to it if the patches still
-# apply, then build and publish a release so installed apps update. If the patches no longer apply,
-# open an issue instead of shipping a broken build.
+# apply, then build and publish a release so installed apps update. If upstream only moved code
+# around the patches, re-anchor them with a three-way merge, build that, and open a pull request for
+# review. If a patch truly conflicts, open an issue instead of shipping a broken build.
 on:
   schedule:
     - cron: '23 */6 * * *'
@@ -10,6 +11,7 @@ on:
 permissions:
   contents: write
   issues: write
+  pull-requests: write
 
 concurrency: track-upstream
 
@@ -19,6 +21,7 @@ jobs:
     outputs:
       release: ${{ steps.decide.outputs.release }}
       ref: ${{ steps.decide.outputs.ref }}
+      rebased_ref: ${{ steps.decide.outputs.rebased_ref }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,7 +30,12 @@ jobs:
         id: latest
         run: |
           source upstream.env
-          git ls-remote --tags --refs "$UPSTREAM_REPO" 'refs/tags/dsh-v*' | awk '{print $2}' | sed 's|refs/tags/||' > tags.txt
+          for i in 1 2 3; do
+            git ls-remote --tags --refs "$UPSTREAM_REPO" 'refs/tags/dsh-v*' > refs.txt && break
+            [[ $i == 3 ]] && exit 1
+            sleep $((i * 30))
+          done
+          awk '{print $2}' refs.txt | sed 's|refs/tags/||' > tags.txt
           latest="$(node scripts/newest-tag.mjs tags.txt)"
           echo "pinned $UPSTREAM_TAG, newest upstream $latest"
           echo "tag=$latest" >> "$GITHUB_OUTPUT"
@@ -41,25 +49,62 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [[ "$LATEST" != "$UPSTREAM_TAG" ]]; then
-            ./scripts/fetch-upstream.sh "$LATEST"
+            branch="auto/rebase-$LATEST"
+            if [[ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]]; then
+              echo "::notice::$LATEST is waiting on the open pull request from $branch"
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            for i in 1 2 3; do
+              REFRESH=1 ./scripts/fetch-upstream.sh "$LATEST" && break
+              [[ $i == 3 ]] && exit 1
+              sleep $((i * 30))
+            done
+            pin() {
+              commit="$(git -C upstream rev-parse HEAD)"
+              sed -i "s|^UPSTREAM_TAG=.*|UPSTREAM_TAG=$LATEST|; s|^UPSTREAM_COMMIT=.*|UPSTREAM_COMMIT=$commit|" upstream.env
+              sed -i "s#^| Upstream tag | .* |\$#| Upstream tag | \`$LATEST\` |#; s#^| Upstream commit | .* |\$#| Upstream commit | \`$commit\` |#" README.md
+              git add upstream.env README.md patches
+            }
             if ! ./scripts/apply-patches.sh --check > apply.log 2>&1; then
               cat apply.log
-              title="Patches no longer apply to $LATEST"
-              if [[ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ]]; then
-                gh issue create --title "$title" --body "The scheduled upstream check found \`$LATEST\`, but the patch series no longer applies, so no release was published. Installed apps stay on ${UPSTREAM_TAG#dsh-v}.
+              if ./scripts/rebase-patches.sh > rebase.log 2>&1 && ./scripts/apply-patches.sh --check >> rebase.log 2>&1; then
+                # Upstream only moved code around the patches. A clean three-way merge can still be
+                # wrong in meaning, so it ships only after a person merges the pull request; the next
+                # scheduled run then publishes the release.
+                cat rebase.log
+                git checkout -B "$branch"
+                pin
+                git commit -m "Rebase onto upstream $LATEST" -m "Re-anchored automatically with scripts/rebase-patches.sh: upstream changed code next to the patches but not the lines they change."
+                git push --force origin "HEAD:refs/heads/$branch"
+                echo "rebased_ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+                gh pr create --base main --head "$branch" --title "Rebase onto upstream $LATEST" --body "The scheduled upstream check found \`$LATEST\`. The patch series did not apply as is, but \`scripts/rebase-patches.sh\` re-anchored every patch with a clean three-way merge. This run also builds the branch (the *verify-rebase* job); merge once it is green and the next tracker run publishes the release.
 
           \`\`\`
-          $(tail -40 apply.log)
+          $(grep -v '^ok ' apply.log | tail -20)
+          \`\`\`" \
+                  || echo "::warning::Could not open a pull request (Settings → Actions → General → Allow GitHub Actions to create pull requests). The branch $branch is pushed; open it by hand."
+                echo "release=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              cat rebase.log
+              title="Patches no longer apply to $LATEST"
+              if [[ -n "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ]]; then
+                # Already reported; stay green so the failure email arrives once, not every six hours.
+                echo "::notice::$title (issue already open)"
+                echo "release=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              gh issue create --title "$title" --body "The scheduled upstream check found \`$LATEST\`, but a patch changes lines that upstream also changed, so the automatic three-way rebase stopped and no release was published. Installed apps stay on ${UPSTREAM_TAG#dsh-v}.
+
+          \`\`\`
+          $(tail -40 rebase.log)
           \`\`\`
 
           Rebase the failing patch onto \`$LATEST\` (see README, *Updating to a new upstream release*)."
-              fi
               exit 1
             fi
-            commit="$(git -C upstream rev-parse HEAD)"
-            sed -i "s|^UPSTREAM_TAG=.*|UPSTREAM_TAG=$LATEST|; s|^UPSTREAM_COMMIT=.*|UPSTREAM_COMMIT=$commit|" upstream.env
-            sed -i "s#^| Upstream tag | .* |\$#| Upstream tag | \`$LATEST\` |#; s#^| Upstream commit | .* |\$#| Upstream commit | \`$commit\` |#" README.md
-            git add upstream.env README.md
+            pin
             git commit -m "Track upstream $LATEST"
             git push origin HEAD:main
             source upstream.env
@@ -88,5 +133,17 @@ jobs:
     with:
       release: true
       ref: ${{ needs.check.outputs.ref }}
+    permissions:
+      contents: write
+
+  # Builds an automatically rebased patch series without releasing it, so its pull request shows
+  # whether it still compiles and packages.
+  verify-rebase:
+    needs: check
+    if: ${{ needs.check.outputs.rebased_ref != '' }}
+    uses: ./.github/workflows/build.yml
+    with:
+      release: false
+      ref: ${{ needs.check.outputs.rebased_ref }}
     permissions:
       contents: write
