@@ -18,8 +18,8 @@ This port is for people who want the native Desktop window, tray and bundled run
 
 | | |
 |---|---|
-| Upstream tag | `dsh-v0.2.3-alpha.4` |
-| Upstream commit | `da0d9842537f4ce472691d53ad9467eaa5a0b0a8` |
+| Upstream tag | `dsh-v0.3.0-rc.1` |
+| Upstream commit | `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87` |
 
 The pin lives in [`upstream.env`](upstream.env).
 
@@ -67,7 +67,7 @@ Set `DSH_DESKTOP_LINUX_MAINTAINER="Name <email>"` to change the deb/rpm maintain
 
 ## What the patches change
 
-All changes are scoped to the Linux build. 0001–0020 and 0022 keep the app 1:1 with the official one; 0021 is the one deliberate addition.
+All changes are scoped to the Linux build. 0001–0020 keep the app 1:1 with the official one; 0021 is the one deliberate addition.
 
 | Patch | What it does |
 |---|---|
@@ -84,9 +84,8 @@ All changes are scoped to the Linux build. 0001–0020 and 0022 keep the app 1:1
 | 0016 | Draw the same in-page caption menubar Windows uses, and hide the native menu bar |
 | 0020 | Turn on upstream's electron-updater for Linux when an https feed is configured (AppImage in place, deb/rpm through pkexec) |
 | 0021 | Add a **Don't ask again** checkbox to the welcome screen's API-key page, so **Set up later** can skip the sign-in prompt on every launch. Saving a key clears it. Signing out still shows the welcome screen. |
-| 0022 | Give Linux a wire name in the update feed's request headers, which upstream's provider otherwise refuses on every check |
 
-Numbers 0014, 0015, 0018 and 0019 are intentionally unused.
+Numbers 0014, 0015, 0018 and 0019 are intentionally unused. 0022 (a Linux wire name for the update feed) was retired at 0.3.0-rc.1, where upstream added the same thing.
 
 ## Credits
 

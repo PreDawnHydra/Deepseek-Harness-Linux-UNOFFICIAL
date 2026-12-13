@@ -1,49 +1,45 @@
+diff --git a/apps/desktop/scripts/desktop-publication-summary.ts b/apps/desktop/scripts/desktop-publication-summary.ts
+index 2a422843..6dfaee8c 100644
+--- a/apps/desktop/scripts/desktop-publication-summary.ts
++++ b/apps/desktop/scripts/desktop-publication-summary.ts
+@@ -46,7 +46,7 @@ export async function desktopPublicationSummary(
+   const feeds: string[] = []
+   const percentageRows: string[] = []
+   const signingResult = target === 'win-x64' ? 'EXE 签名校验通过' : 'DMG 校验通过<br>ZIP 内应用校验通过'
+-  const installerExtension = { 'mac-arm64': '.dmg', 'mac-x64': '.dmg', 'win-x64': '.exe', 'linux-x64': '.AppImage' }[target]
++  const installerExtension = { 'mac-arm64': '.dmg', 'mac-x64': '.dmg', 'win-x64': '.exe', 'linux-x64': '.AppImage', 'linux-arm64': '.AppImage' }[target]
+   for (const { channel, plan } of plans) {
+     const origin = new URL(plan.publicUrl).origin
+     const url = (key: string) => `${origin}/${key.split('/').map(encodeURIComponent).join('/')}`
 diff --git a/apps/desktop/scripts/desktop-upload-plan.ts b/apps/desktop/scripts/desktop-upload-plan.ts
-index e98ed1d4..ec060618 100644
+index d74cb287..f62c598d 100644
 --- a/apps/desktop/scripts/desktop-upload-plan.ts
 +++ b/apps/desktop/scripts/desktop-upload-plan.ts
-@@ -24,6 +24,8 @@ const TARGETS = {
-   'mac-arm64': { platform: 'darwin', arch: 'arm64', os: 'mac' },
-   'mac-x64': { platform: 'darwin', arch: 'x64', os: 'mac' },
-   'win-x64': { platform: 'win32', arch: 'x64', os: 'win' },
-+  'linux-x64': { platform: 'linux', arch: 'x64', os: 'linux' },
-+  'linux-arm64': { platform: 'linux', arch: 'arm64', os: 'linux' },
+@@ -26,6 +26,7 @@ const TARGETS = {
+   'mac-arm64': { platform: 'darwin', arch: 'arm64' },
+   'mac-x64': { platform: 'darwin', arch: 'x64' },
+   'linux-x64': { platform: 'linux', arch: 'x64' },
++  'linux-arm64': { platform: 'linux', arch: 'arm64' },
+   'win-x64': { platform: 'win32', arch: 'x64' },
  } as const satisfies Record<DesktopPackageTargetName, {
    readonly platform: NodeJS.Platform
-   readonly arch: string
+@@ -179,6 +180,8 @@ export async function createDesktopUploadPlan(
+  * @returns Verified artifacts and build identity.
+  */
+ export async function validateDesktopUploadFiles(targetName: DesktopPackageTargetName, options: DesktopUploadPlanOptions) {
++  // The Linux port publishes arm64 to GitHub Releases only; upstream's update bucket has no arm64 Linux payload.
++  if (targetName === 'linux-arm64') throw new Error('desktop upload: linux-arm64 is not published to the update bucket')
+   const target = TARGETS[targetName]
+   const environment = options.environment ?? process.env
+   const repositoryRoot = options.repositoryRoot ?? REPOSITORY_ROOT
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index 1dffd14e..6c69872b 100644
+index e816fa65..0f6c1c9d 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
-@@ -48,14 +48,14 @@ const DESKTOP_UPLOAD_CREDENTIAL_ENV_NAMES = new Set([
- const AUTOMATIC_BUILD_VERSION = 'auto'
- 
- /** Fixed platform and architecture identifiers exposed by package scripts. */
--export type DesktopPackageTargetName = 'mac-arm64' | 'mac-x64' | 'win-x64'
-+export type DesktopPackageTargetName = 'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64' | 'linux-arm64'
- 
- /** One supported release target and its electron-builder selectors. */
- export interface DesktopPackageTarget {
-   readonly name: DesktopPackageTargetName
--  readonly platform: 'darwin' | 'win32'
-+  readonly platform: 'darwin' | 'win32' | 'linux'
-   readonly arch: 'arm64' | 'x64'
--  readonly builderPlatform: '--mac' | '--win'
-+  readonly builderPlatform: '--mac' | '--win' | '--linux'
-   readonly builderArch: '--arm64' | '--x64'
- }
- 
-@@ -81,6 +81,20 @@ const TARGETS: Record<DesktopPackageTargetName, DesktopPackageTarget> = {
+@@ -83,6 +83,13 @@ const TARGETS: Record<DesktopBuildTarget, DesktopPackageTarget> = {
      builderPlatform: '--win',
      builderArch: '--x64',
    },
-+  'linux-x64': {
-+    name: 'linux-x64',
-+    platform: 'linux',
-+    arch: 'x64',
-+    builderPlatform: '--linux',
-+    builderArch: '--x64',
-+  },
 +  'linux-arm64': {
 +    name: 'linux-arm64',
 +    platform: 'linux',
@@ -54,7 +50,17 @@ index 1dffd14e..6c69872b 100644
  }
  
  /**
-@@ -190,6 +204,12 @@ export function resolveDesktopPackageTarget(
+@@ -180,9 +187,6 @@ export function resolveDesktopPackageTarget(
+     throw new Error(`desktop package: unsupported target ${JSON.stringify(name)}; expected ${Object.keys(TARGETS).join(', ')}`)
+   }
+   const target = TARGETS[name]
+-  if (target.platform === 'linux' && (hostPlatform !== 'linux' || hostArch !== 'x64')) {
+-    throw new Error('desktop package: linux-x64 requires a Linux x64 build host')
+-  }
+   if (target.platform === 'win32' && (hostPlatform !== 'win32' || hostArch !== 'x64')) {
+     throw new Error('desktop package: win-x64 requires a Windows x64 build host')
+   }
+@@ -195,6 +199,12 @@ export function resolveDesktopPackageTarget(
    if (name === 'mac-x64' && hostArch !== 'arm64' && hostArch !== 'x64') {
      throw new Error('desktop package: mac-x64 requires an Intel Mac or Apple Silicon with Rosetta')
    }
@@ -67,3 +73,35 @@ index 1dffd14e..6c69872b 100644
    return target
  }
  
+@@ -333,7 +343,7 @@ async function resolveRequestedBuildVersion(
+   const requested = invocation.requestedBuildVersion
+   if (requested === undefined) return productVersion
+   if (requested !== AUTOMATIC_BUILD_VERSION) return validateDesktopBuildVersion(requested, productVersion)
+-  if (invocation.target.name === 'linux-x64') throw new Error('desktop package: Linux local builds require an explicit build version for version overrides')
++  if (invocation.target.platform === 'linux') throw new Error('desktop package: Linux local builds require an explicit build version for version overrides')
+   const paths = desktopTargetBuildPaths(invocation.target.name, environment)
+   return suggestDesktopBuildVersion({
+     productVersion, target: invocation.target.name,
+@@ -350,7 +360,8 @@ async function main(): Promise<void> {
+   if (invocation.skipNotarization) {
+     process.stdout.write('desktop package: skipping notarization and stapling; internal debugging only, not qualified for distribution or update publishing\n')
+   }
+-  const environment = (target.platform !== 'win32' && invocation.unsigned)
++  // Linux builds are always unsigned and still read .env.linux, which carries their package metadata and update feed.
++  const environment = (target.platform === 'darwin' && invocation.unsigned)
+     ? localUnsignedPackageEnvironment()
+     : loadDesktopPackageEnvironment(target.platform, process.env, APP_ROOT, {
+       unsigned: invocation.unsigned, prepareOnly: invocation.prepareOnly,
+diff --git a/apps/desktop/scripts/retain-desktop-ci.ts b/apps/desktop/scripts/retain-desktop-ci.ts
+index 196eafdb..ed31a571 100644
+--- a/apps/desktop/scripts/retain-desktop-ci.ts
++++ b/apps/desktop/scripts/retain-desktop-ci.ts
+@@ -43,6 +43,8 @@ export function resolveDesktopRetentionRunner(env: NodeJS.ProcessEnv): string {
+  */
+ export async function retainDesktopCi(env: NodeJS.ProcessEnv, appRoot = resolve(import.meta.dirname, '..')): Promise<string> {
+   const target = resolveDesktopBuildTarget(env)
++  // Retention serves upstream's machine publication, which has no arm64 Linux route.
++  if (target === 'linux-arm64') throw new Error('desktop retention: linux-arm64 is not retained for publication')
+   const runnerLabel = resolveDesktopRetentionRunner(env)
+   const windows = target === 'win-x64'
+   const linux = target === 'linux-x64'
