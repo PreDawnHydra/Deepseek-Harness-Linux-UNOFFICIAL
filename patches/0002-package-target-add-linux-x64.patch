@@ -1,5 +1,18 @@
+diff --git a/apps/desktop/scripts/desktop-publication-summary.ts b/apps/desktop/scripts/desktop-publication-summary.ts
+index 2a422843..6dfaee8c 100644
+--- a/apps/desktop/scripts/desktop-publication-summary.ts
++++ b/apps/desktop/scripts/desktop-publication-summary.ts
+@@ -46,7 +46,7 @@ export async function desktopPublicationSummary(
+   const feeds: string[] = []
+   const percentageRows: string[] = []
+   const signingResult = target === 'win-x64' ? 'EXE 签名校验通过' : 'DMG 校验通过<br>ZIP 内应用校验通过'
+-  const installerExtension = { 'mac-arm64': '.dmg', 'mac-x64': '.dmg', 'win-x64': '.exe', 'linux-x64': '.AppImage' }[target]
++  const installerExtension = { 'mac-arm64': '.dmg', 'mac-x64': '.dmg', 'win-x64': '.exe', 'linux-x64': '.AppImage', 'linux-arm64': '.AppImage' }[target]
+   for (const { channel, plan } of plans) {
+     const origin = new URL(plan.publicUrl).origin
+     const url = (key: string) => `${origin}/${key.split('/').map(encodeURIComponent).join('/')}`
 diff --git a/apps/desktop/scripts/desktop-upload-plan.ts b/apps/desktop/scripts/desktop-upload-plan.ts
-index d74cb287..71377b70 100644
+index d74cb287..f62c598d 100644
 --- a/apps/desktop/scripts/desktop-upload-plan.ts
 +++ b/apps/desktop/scripts/desktop-upload-plan.ts
 @@ -26,6 +26,7 @@ const TARGETS = {
@@ -10,6 +23,15 @@ index d74cb287..71377b70 100644
    'win-x64': { platform: 'win32', arch: 'x64' },
  } as const satisfies Record<DesktopPackageTargetName, {
    readonly platform: NodeJS.Platform
+@@ -179,6 +180,8 @@ export async function createDesktopUploadPlan(
+  * @returns Verified artifacts and build identity.
+  */
+ export async function validateDesktopUploadFiles(targetName: DesktopPackageTargetName, options: DesktopUploadPlanOptions) {
++  // The Linux port publishes arm64 to GitHub Releases only; upstream's update bucket has no arm64 Linux payload.
++  if (targetName === 'linux-arm64') throw new Error('desktop upload: linux-arm64 is not published to the update bucket')
+   const target = TARGETS[targetName]
+   const environment = options.environment ?? process.env
+   const repositoryRoot = options.repositoryRoot ?? REPOSITORY_ROOT
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
 index e816fa65..0f6c1c9d 100644
 --- a/apps/desktop/scripts/package-target.ts
@@ -70,3 +92,16 @@ index e816fa65..0f6c1c9d 100644
      ? localUnsignedPackageEnvironment()
      : loadDesktopPackageEnvironment(target.platform, process.env, APP_ROOT, {
        unsigned: invocation.unsigned, prepareOnly: invocation.prepareOnly,
+diff --git a/apps/desktop/scripts/retain-desktop-ci.ts b/apps/desktop/scripts/retain-desktop-ci.ts
+index 196eafdb..ed31a571 100644
+--- a/apps/desktop/scripts/retain-desktop-ci.ts
++++ b/apps/desktop/scripts/retain-desktop-ci.ts
+@@ -43,6 +43,8 @@ export function resolveDesktopRetentionRunner(env: NodeJS.ProcessEnv): string {
+  */
+ export async function retainDesktopCi(env: NodeJS.ProcessEnv, appRoot = resolve(import.meta.dirname, '..')): Promise<string> {
+   const target = resolveDesktopBuildTarget(env)
++  // Retention serves upstream's machine publication, which has no arm64 Linux route.
++  if (target === 'linux-arm64') throw new Error('desktop retention: linux-arm64 is not retained for publication')
+   const runnerLabel = resolveDesktopRetentionRunner(env)
+   const windows = target === 'win-x64'
+   const linux = target === 'linux-x64'
