@@ -146,7 +146,7 @@ index 3eac2403..807ec4b2 100644
      })
      this.child = child
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 8453e33d..69a89959 100644
+index ede9ee2c..d111c9d0 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -66,6 +66,7 @@ import { readDesktopSettings } from './settings.ts'
@@ -185,7 +185,7 @@ index 8453e33d..69a89959 100644
  
  function developmentPrimaryRuntime(): string {
 @@ -546,7 +548,8 @@ async function main(): Promise<void> {
-     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin',
+     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
      owner => isMandatory() || updateOverlays.input(owner).blocked)
    const backend = new DesktopBackendController((onFailure) => {
 -    const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
@@ -361,10 +361,10 @@ index 8bd4db0b..c1776b5a 100644
    await expect(host.start()).rejects.toThrow('invalid IPC event')
    expect(changed.mock.calls).toEqual([[null]])
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 07b7a1bc..e7ea0089 100644
+index 33667a8c..0928ee0d 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -541,7 +541,10 @@ describe('desktop main startup', () => {
+@@ -551,7 +551,10 @@ describe('desktop main startup', () => {
      harness.app.isPackaged = packaged
      await readyForUpdate()
      const host = harness.hosts[0]!
@@ -376,7 +376,7 @@ index 07b7a1bc..e7ea0089 100644
      expect(host.options.primaryRuntime).toBe(packaged
        ? join('desktop-test-resources', 'runtime', 'primary-runtime') : 'test-primary-runtime')
      expect(host.options.packageManager).toMatchObject({
-@@ -3163,7 +3166,7 @@ describe('desktop main startup', () => {
+@@ -3173,7 +3176,7 @@ describe('desktop main startup', () => {
      await Promise.all([retry, secondRetry, harness.navigated.promise])
      expect(harness.applyRelease).toHaveBeenCalledTimes(1)
      expect(harness.hosts[0]).toMatchObject({
@@ -385,7 +385,7 @@ index 07b7a1bc..e7ea0089 100644
        runtime: join(harness.app.getAppPath(), 'dsh'),
        options: {
          primaryRuntime: join('desktop-test-resources', 'runtime', 'primary-runtime'),
-@@ -3190,7 +3193,7 @@ describe('desktop main startup', () => {
+@@ -3200,7 +3203,7 @@ describe('desktop main startup', () => {
      await harness.hostStarted.promise
      const project = join(harness.app.getAppPath(), '.desktop-build', 'development', 'project')
      expect(harness.hosts[0]).toMatchObject({

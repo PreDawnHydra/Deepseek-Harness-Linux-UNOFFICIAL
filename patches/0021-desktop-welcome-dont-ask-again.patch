@@ -142,7 +142,7 @@ index ea261784..96f53482 100644
    welcomeSessionExpired: 'Você saiu da sua conta, faça login novamente.',
    welcomeKeyBlank: 'Insira uma chave API.',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 38c552e3..35de3721 100644
+index 85c7cba7..7d9a9764 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -51,6 +51,7 @@ import { OperationJournal } from './operation-journal.ts'

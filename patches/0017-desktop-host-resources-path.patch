@@ -22,7 +22,7 @@ index f1d1d1b4..bfa22595 100644
    const runId = randomUUID() as PluginOperationRunId
    const authentication = receiveDesktopSecret(process)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 1b9d5450..38c552e3 100644
+index ab2f54da..85c7cba7 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -205,6 +205,8 @@ interface RuntimeResources {

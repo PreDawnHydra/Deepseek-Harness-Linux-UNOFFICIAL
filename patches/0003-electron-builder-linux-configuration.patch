@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 3d820102..9ceb6791 100644
+index 8061e549..b0950d4c 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -27,7 +27,8 @@ import {
@@ -16,7 +16,7 @@ index 3d820102..9ceb6791 100644
    if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
    const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
    const packagesWindows = resolvedPlatform === 'win32'
--  const policy = packagesMacOS && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
+-  const policy = !packagesWindows && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
 +  // Linux carries no policy identity at all, and upstream suppresses the policy for local unsigned
 +  // macOS builds; every remaining target embeds and polls it.
 +  const policy = desktopPlatformEmbedsPolicy(resolvedPlatform) && !(packagesMacOS && unsigned)
@@ -27,7 +27,7 @@ index 3d820102..9ceb6791 100644
    if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
    const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
    if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
-@@ -119,6 +126,10 @@ export function createElectronBuilderConfig(
+@@ -122,6 +129,10 @@ export function createElectronBuilderConfig(
        dshDesktopAppId: appId,
        dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
        ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
@@ -38,7 +38,7 @@ index 3d820102..9ceb6791 100644
        ...buildVersion === productVersion ? {} : { version: buildVersion },
        ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
      },
-@@ -128,7 +139,10 @@ export function createElectronBuilderConfig(
+@@ -131,7 +142,10 @@ export function createElectronBuilderConfig(
      // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
      artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
      directories: { output: output.directory },
@@ -50,10 +50,13 @@ index 3d820102..9ceb6791 100644
      electronDist: buildPaths.electron,
      electronFuses: { runAsNode: true },
      beforeBuild: async () => {
-@@ -262,9 +276,38 @@ export function createElectronBuilderConfig(
-       target: ['nsis'],
-     },
+@@ -267,12 +281,38 @@ export function createElectronBuilderConfig(
+     // The static AppImage runtime avoids libfuse2. Recheck first launch as a regular user after upgrades.
+     ...(resolvedPlatform === 'linux' ? { toolsets: { appimage: '1.0.3' } } : {}),
      linux: {
+-      executableName: 'deepseek-harness',
+-      executableArgs: [],
+-      icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
 +      // Linux shares macOS's artwork. The SVG rather than the PNG: a single PNG file is installed
 +      // as-is at its own pixel size, which put the icon at hicolor/1024x1024/apps — a directory
 +      // several distributions' hicolor index.theme does not declare, leaving it unresolvable. SVG
@@ -73,7 +76,7 @@ index 3d820102..9ceb6791 100644
 +      ...(linuxPackages === undefined ? {} : { maintainer: linuxPackages.maintainer }),
 +      target: linuxFormats ?? ['AppImage'],
      },
-+    // The legacy AppImage toolset otherwise writes "Exec=AppRun --no-sandbox %U", which turns off the
++    // electron-builder otherwise writes "Exec=AppRun --no-sandbox %U", which turns off the
 +    // Chromium sandbox for every launch from the desktop menu. An explicitly empty argument list keeps
 +    // that flag out of the entry and leaves AppRun's own "unshare -Ur true" probe in charge: it adds the
 +    // flag only where user namespaces are unavailable. Scoped to this target because the fpm targets

@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 10d84a2c..1b9d5450 100644
+index fd883bb7..ab2f54da 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -304,6 +304,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
@@ -74,7 +74,7 @@ index 61fda9e3..364f5805 100644
    let active = true
    const disposeHandlers = (): void => {
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 705fbbbc..769a91e4 100644
+index c827efb1..f65cb15d 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -145,6 +145,7 @@ const harness = await vi.hoisted(async () => {
