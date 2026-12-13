@@ -11,7 +11,7 @@ index d74cb287..71377b70 100644
  } as const satisfies Record<DesktopPackageTargetName, {
    readonly platform: NodeJS.Platform
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index e816fa65..1c0dd346 100644
+index e816fa65..0f6c1c9d 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
 @@ -83,6 +83,13 @@ const TARGETS: Record<DesktopBuildTarget, DesktopPackageTarget> = {
@@ -60,3 +60,13 @@ index e816fa65..1c0dd346 100644
    const paths = desktopTargetBuildPaths(invocation.target.name, environment)
    return suggestDesktopBuildVersion({
      productVersion, target: invocation.target.name,
+@@ -350,7 +360,8 @@ async function main(): Promise<void> {
+   if (invocation.skipNotarization) {
+     process.stdout.write('desktop package: skipping notarization and stapling; internal debugging only, not qualified for distribution or update publishing\n')
+   }
+-  const environment = (target.platform !== 'win32' && invocation.unsigned)
++  // Linux builds are always unsigned and still read .env.linux, which carries their package metadata and update feed.
++  const environment = (target.platform === 'darwin' && invocation.unsigned)
+     ? localUnsignedPackageEnvironment()
+     : loadDesktopPackageEnvironment(target.platform, process.env, APP_ROOT, {
+       unsigned: invocation.unsigned, prepareOnly: invocation.prepareOnly,
