@@ -1,10 +1,10 @@
 diff --git a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-index 2054ca3c..926a4200 100644
+index 26ed039c..b396511b 100644
 --- a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
 +++ b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-@@ -113,6 +113,9 @@ describe('desktop auto-update environment', () => {
-     expect(resolveDesktopAutoUpdateTarget('linux', 'x64')).toBe('linux-x64')
-     expect(() => resolveDesktopUploadConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production' }, 'linux', 'x64')).toThrow(/unsupported target/u)
+@@ -114,6 +114,9 @@ describe('desktop auto-update environment', () => {
+     expect(() => resolveDesktopAutoUpdateTarget('linux', 'arm64')).toThrow()
+     expect(desktopWebsiteInstallerUrl('linux-x64')).toBe('https://download.deepseek.com/desktop/dsh-latest-linux-x64.AppImage')
      expect(desktopBuildRecordFilename('linux-x64')).toBe('linux-x64-release.json')
 +    expect(resolveDesktopAutoUpdateTarget('linux', 'arm64')).toBe('linux-arm64')
 +    expect(desktopBuildRecordFilename('linux-arm64')).toBe('linux-arm64-release.json')
@@ -13,7 +13,7 @@ index 2054ca3c..926a4200 100644
  
    it('uses stable metadata by default and nightly metadata when explicitly selected', () => {
 diff --git a/apps/desktop/tests/desktop-build-paths.spec.ts b/apps/desktop/tests/desktop-build-paths.spec.ts
-index 69872719..d53d6b96 100644
+index 94402da4..91faf8d0 100644
 --- a/apps/desktop/tests/desktop-build-paths.spec.ts
 +++ b/apps/desktop/tests/desktop-build-paths.spec.ts
 @@ -1,6 +1,7 @@
@@ -24,17 +24,17 @@ index 69872719..d53d6b96 100644
    desktopTargetBuildPaths,
    desktopTargetPlatform,
    developmentRuntimeDirectory,
-@@ -90,7 +91,8 @@ describe('desktop build paths', () => {
-     expect(desktopTargetPlatform('mac-arm64')).toEqual({ platform: 'darwin', arch: 'arm64' })
+@@ -101,7 +102,8 @@ describe('desktop build paths', () => {
      expect(desktopTargetPlatform('mac-x64')).toEqual({ platform: 'darwin', arch: 'x64' })
      expect(desktopTargetPlatform('win-x64')).toEqual({ platform: 'win32', arch: 'x64' })
+     expect(desktopTargetPlatform('win-arm64')).toEqual({ platform: 'win32', arch: 'arm64' })
 -    expect(() => desktopTargetPlatform('linux-arm64' as 'mac-x64')).toThrow(/unsupported target/u)
 +    expect(desktopTargetPlatform('linux-x64')).toEqual({ platform: 'linux', arch: 'x64' })
 +    expect(desktopTargetPlatform('linux-arm64')).toEqual({ platform: 'linux', arch: 'arm64' })
    })
  
    it('resolves environment overrides and rejects unsupported targets', () => {
-@@ -100,7 +102,17 @@ describe('desktop build paths', () => {
+@@ -111,7 +113,17 @@ describe('desktop build paths', () => {
      }, 'darwin', 'arm64')).toBe('mac-x64')
      expect(resolveDesktopBuildTarget({}, 'win32', 'x64')).toBe('win-x64')
      expect(resolveDesktopBuildTarget({}, 'linux', 'x64')).toBe('linux-x64')
@@ -55,10 +55,10 @@ index 69872719..d53d6b96 100644
    })
  })
 diff --git a/apps/desktop/tests/package-target.spec.ts b/apps/desktop/tests/package-target.spec.ts
-index 00ed708e..6702c095 100644
+index 7c0bdf3e..074ca827 100644
 --- a/apps/desktop/tests/package-target.spec.ts
 +++ b/apps/desktop/tests/package-target.spec.ts
-@@ -33,7 +33,16 @@ describe('desktop package target', () => {
+@@ -41,7 +41,16 @@ describe('desktop package target', () => {
    })
  
    it('rejects unsupported targets and hosts before building', () => {
@@ -73,6 +73,6 @@ index 00ed708e..6702c095 100644
 +    expect(() => resolveDesktopPackageTarget('linux-arm64', 'linux', 'x64')).toThrow(/Linux arm64 build host/u)
 +    expect(() => resolveDesktopPackageTarget('freebsd-x64', 'linux', 'x64')).toThrow(/unsupported target/u)
 +    expect(() => resolveDesktopPackageTarget('linux-x64', 'darwin', 'x64')).toThrow(/Linux build host/u)
-     expect(() => resolveDesktopPackageTarget('win-x64', 'darwin', 'arm64')).toThrow(/Windows x64/u)
+     expect(() => resolveDesktopPackageTarget('win-x64', 'darwin', 'arm64')).toThrow(/Windows build host/u)
      expect(() => resolveDesktopPackageTarget('mac-arm64', 'darwin', 'x64')).toThrow(/Apple Silicon/u)
      expect(() => resolveDesktopPackageTarget('mac-arm64', 'linux', 'arm64')).toThrow(/macOS/u)

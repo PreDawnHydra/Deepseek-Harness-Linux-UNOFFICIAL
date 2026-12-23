@@ -1,11 +1,11 @@
 diff --git a/apps/desktop/renderer/welcome.css b/apps/desktop/renderer/welcome.css
-index 3b4da2de..b869d575 100644
+index c3f67b73..7c8b246c 100644
 --- a/apps/desktop/renderer/welcome.css
 +++ b/apps/desktop/renderer/welcome.css
-@@ -341,3 +341,37 @@ body {
- .actions .welcome-loading { color: inherit; }
- 
- .auth-waiting .copy-link:disabled { cursor: default; }
+@@ -348,3 +348,37 @@ body {
+ body:has([data-window-controls]) {
+   background-color: light-dark(#fff, #18191c);
+ }
 +
 +/* Linux port: opt-in persistent skip for "Set up later" (a saved key never asks again either). */
 +.actions .remember-skip {
@@ -41,7 +41,7 @@ index 3b4da2de..b869d575 100644
 +  opacity: 0.4;
 +}
 diff --git a/apps/desktop/src/client/WelcomePage.tsx b/apps/desktop/src/client/WelcomePage.tsx
-index 8698caaa..cefaecd9 100644
+index ba2cd03e..212d9b5d 100644
 --- a/apps/desktop/src/client/WelcomePage.tsx
 +++ b/apps/desktop/src/client/WelcomePage.tsx
 @@ -27,6 +27,7 @@ export function Welcome({ api }: { api: WelcomeApi }) {
@@ -74,78 +74,78 @@ index 8698caaa..cefaecd9 100644
          <button id="skip-key" className="secondary" type="button" disabled={busy} onClick={() => { void skip() }}>{m.welcomeKeyLater}</button>
          <button id="back-to-login" className="back" type="button" disabled={busy} onClick={() => {
 diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
-index ea261784..96f53482 100644
+index 30842bf9..fd6e7da4 100644
 --- a/apps/desktop/src/locale.ts
 +++ b/apps/desktop/src/locale.ts
-@@ -99,6 +99,7 @@ export const en = {
+@@ -126,6 +126,7 @@ export const en = {
    welcomeKeyPlaceholder: 'Enter API key',
    welcomeKeySave: 'Save and continue',
    welcomeKeyLater: 'Set up later',
 +  welcomeKeyDontAskAgain: "Don't ask again",
    welcomeKeyBack: 'Back to sign in',
    welcomeSessionExpired: 'You have signed out of your account, please log in again.',
-   welcomeKeyBlank: 'Enter an API key.',
-@@ -295,6 +296,7 @@ export const zh = {
+   welcomeCredentialsReset: 'Credentials were reset. Sign in or add an API key to continue.',
+@@ -352,6 +353,7 @@ export const zh = {
    welcomeKeyPlaceholder: '输入 API 密钥',
    welcomeKeySave: '保存并继续',
    welcomeKeyLater: '稍后配置',
 +  welcomeKeyDontAskAgain: '不再询问',
    welcomeKeyBack: '返回登录',
    welcomeSessionExpired: '登录信息已失效，请重新登录',
-   welcomeKeyBlank: '请输入 API 密钥。',
-@@ -489,6 +491,7 @@ export const ja = {
+   welcomeCredentialsReset: '凭据已重置，请重新登录或添加 API Key',
+@@ -576,6 +578,7 @@ export const ja = {
    welcomeKeyPlaceholder: 'APIキーを入力',
    welcomeKeySave: '保存して続行',
    welcomeKeyLater: '後で設定',
 +  welcomeKeyDontAskAgain: '今後表示しない',
    welcomeKeyBack: 'ログインに戻る',
    welcomeSessionExpired: 'アカウントからログアウトしました。再度ログインしてください。',
-   welcomeKeyBlank: 'APIキーを入力してください。',
-@@ -683,6 +686,7 @@ export const es = {
+   welcomeCredentialsReset: '認証情報をリセットしました。ログインするかAPIキーを追加してください。',
+@@ -800,6 +803,7 @@ export const es = {
    welcomeKeyPlaceholder: 'Ingrese la clave API',
    welcomeKeySave: 'Guardar y continuar',
    welcomeKeyLater: 'Configurar más tarde',
 +  welcomeKeyDontAskAgain: 'No volver a preguntar',
    welcomeKeyBack: 'Volver para iniciar sesión',
    welcomeSessionExpired: 'Has cerrado sesión en tu cuenta, inicia sesión nuevamente.',
-   welcomeKeyBlank: 'Ingrese una clave API.',
-@@ -877,6 +881,7 @@ export const fr = {
+   welcomeCredentialsReset: 'Las credenciales se restablecieron. Inicie sesión o agregue una clave API para continuar.',
+@@ -1024,6 +1028,7 @@ export const fr = {
    welcomeKeyPlaceholder: 'Entrez la clé API',
    welcomeKeySave: 'Enregistrer et continuer',
    welcomeKeyLater: 'Configurer plus tard',
 +  welcomeKeyDontAskAgain: 'Ne plus demander',
    welcomeKeyBack: 'Retour pour vous connecter',
    welcomeSessionExpired: 'Vous vous êtes déconnecté de votre compte, veuillez vous reconnecter.',
-   welcomeKeyBlank: 'Entrez une clé API.',
-@@ -1071,6 +1076,7 @@ export const de = {
+   welcomeCredentialsReset: 'Les identifiants ont été réinitialisés. Connectez-vous ou ajoutez une clé API pour continuer.',
+@@ -1248,6 +1253,7 @@ export const de = {
    welcomeKeyPlaceholder: 'API-Schlüssel eingeben',
    welcomeKeySave: 'Speichern und fortfahren',
    welcomeKeyLater: 'Später einrichten',
 +  welcomeKeyDontAskAgain: 'Nicht mehr fragen',
    welcomeKeyBack: 'Zurück zur Anmeldung',
    welcomeSessionExpired: 'Sie haben sich von Ihrem Konto abgemeldet. Bitte melden Sie sich erneut an.',
-   welcomeKeyBlank: 'Geben Sie einen API-Schlüssel ein.',
-@@ -1265,6 +1271,7 @@ export const ru = {
+   welcomeCredentialsReset: 'Die Anmeldedaten wurden zurückgesetzt. Melden Sie sich an oder fügen Sie einen API-Schlüssel hinzu, um fortzufahren.',
+@@ -1472,6 +1478,7 @@ export const ru = {
    welcomeKeyPlaceholder: 'Введите ключ API',
    welcomeKeySave: 'Сохранить и продолжить',
    welcomeKeyLater: 'Настроить позже',
 +  welcomeKeyDontAskAgain: 'Больше не спрашивать',
-   welcomeKeyBack: 'Вернуться для входа в систему',
-   welcomeSessionExpired: 'Вы вышли из своей учетной записи, пожалуйста, войдите снова.',
-   welcomeKeyBlank: 'Введите ключ API.',
-@@ -1459,6 +1466,7 @@ export const pt = {
+   welcomeKeyBack: 'Вернуться ко входу',
+   welcomeSessionExpired: 'Срок действия входа истек. Пожалуйста, войдите снова.',
+   welcomeCredentialsReset: 'Учетные данные сброшены. Войдите или добавьте ключ API, чтобы продолжить.',
+@@ -1696,6 +1703,7 @@ export const pt = {
    welcomeKeyPlaceholder: 'Insira a chave de API',
    welcomeKeySave: 'Salvar e continuar',
    welcomeKeyLater: 'Configurar mais tarde',
 +  welcomeKeyDontAskAgain: 'Não perguntar novamente',
    welcomeKeyBack: 'Voltar para fazer login',
    welcomeSessionExpired: 'Você saiu da sua conta, faça login novamente.',
-   welcomeKeyBlank: 'Insira uma chave API.',
+   welcomeCredentialsReset: 'As credenciais foram redefinidas. Faça login ou adicione uma chave API para continuar.',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 85c7cba7..7d9a9764 100644
+index 7544e828..dc1230f9 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -51,6 +51,7 @@ import { OperationJournal } from './operation-journal.ts'
+@@ -52,6 +52,7 @@ import { OperationJournal } from './operation-journal.ts'
  import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
  import { openWelcomeWindow } from './welcome-window.ts'
  import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
@@ -153,7 +153,7 @@ index 85c7cba7..7d9a9764 100644
  import { connectDesktopWelcome, type DesktopWelcomeBackend } from './welcome-backend.ts'
  import { DesktopUpdateJournal } from './update-journal.ts'
  import { DesktopUpdatePreparationError } from './update-error.ts'
-@@ -1517,6 +1518,7 @@ async function main(): Promise<void> {
+@@ -1625,6 +1626,7 @@ async function main(): Promise<void> {
      }
    }
    let openingWelcome: Promise<void> | undefined
@@ -161,7 +161,7 @@ index 85c7cba7..7d9a9764 100644
    const showWelcome = (): Promise<void> => {
      if (quitting) return Promise.resolve()
      if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) {
-@@ -1553,10 +1555,15 @@ async function main(): Promise<void> {
+@@ -1661,10 +1663,15 @@ async function main(): Promise<void> {
            if (backend.host === undefined || welcomeBackend === undefined) return { ok: false }
            const saved = await welcomeBackend.save(apiKey)
            if (!saved.ok) return saved
@@ -177,8 +177,8 @@ index 85c7cba7..7d9a9764 100644
 +        },
        })
        const window = welcomeWindow
-       window.once('closed', () => {
-@@ -1587,7 +1594,9 @@ async function main(): Promise<void> {
+       if (process.platform === 'linux') bindLinuxClose(window, () => enteredWorkspace)
+@@ -1696,7 +1703,9 @@ async function main(): Promise<void> {
      writeDesktopLocaleCache(app.getPath('userData'), locale.id)
      windowsLanguage = locale.id
      refreshApplicationMenu()
@@ -190,10 +190,10 @@ index 85c7cba7..7d9a9764 100644
        raiseAfterUpdate = false
        await showWelcome()
 diff --git a/apps/desktop/src/preload-welcome.ts b/apps/desktop/src/preload-welcome.ts
-index 6748367e..2f0e78d7 100644
+index 4b011c30..0ea4e8da 100644
 --- a/apps/desktop/src/preload-welcome.ts
 +++ b/apps/desktop/src/preload-welcome.ts
-@@ -24,6 +24,6 @@ const api: WelcomeApi = {
+@@ -26,6 +26,6 @@ const api: WelcomeApi = {
      return () => { ipcRenderer.removeListener(WELCOME_IPC.state, receive) }
    },
    saveApiKey: (value: string) => ipcRenderer.invoke(WELCOME_IPC.saveApiKey, value) as Promise<WelcomeSaveResult>,
@@ -202,10 +202,10 @@ index 6748367e..2f0e78d7 100644
  }
  contextBridge.exposeInMainWorld('dshWelcome', api)
 diff --git a/apps/desktop/src/welcome-api.ts b/apps/desktop/src/welcome-api.ts
-index c693f385..8958a770 100644
+index 294089af..137a9358 100644
 --- a/apps/desktop/src/welcome-api.ts
 +++ b/apps/desktop/src/welcome-api.ts
-@@ -47,10 +47,12 @@ export interface WelcomeOperations {
+@@ -50,10 +50,12 @@ export interface WelcomeOperations {
     */
    saveApiKey(value: string): Promise<WelcomeSaveResult>
    /**
@@ -259,10 +259,10 @@ index 00000000..f8b4541e
 +  }
 +}
 diff --git a/apps/desktop/src/welcome-window.ts b/apps/desktop/src/welcome-window.ts
-index 364f5805..31f45fd9 100644
+index 821e7450..374e82ca 100644
 --- a/apps/desktop/src/welcome-window.ts
 +++ b/apps/desktop/src/welcome-window.ts
-@@ -100,9 +100,10 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
+@@ -99,9 +99,10 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
      if (typeof value !== 'string' || !/^[\x21-\x7e]+$/.test(value)) return { ok: false }
      return operations.saveApiKey(value)
    })
@@ -276,7 +276,7 @@ index 364f5805..31f45fd9 100644
    ipcMain.handle(WELCOME_IPC.start, async (event) => { assertSender(event); return operations.startSignIn() })
    ipcMain.handle(WELCOME_IPC.cancel, async (event, id: unknown) => {
 diff --git a/apps/desktop/tests/welcome-renderer.client.spec.tsx b/apps/desktop/tests/welcome-renderer.client.spec.tsx
-index 575c7423..834ea834 100644
+index b04f5e0e..65c31a24 100644
 --- a/apps/desktop/tests/welcome-renderer.client.spec.tsx
 +++ b/apps/desktop/tests/welcome-renderer.client.spec.tsx
 @@ -132,6 +132,23 @@ describe('desktop welcome presentation', () => {
@@ -335,7 +335,7 @@ index 00000000..f9bf20f5
 +  })
 +})
 diff --git a/apps/desktop/tests/welcome-window.spec.ts b/apps/desktop/tests/welcome-window.spec.ts
-index 2100de70..d030f0b5 100644
+index 18e1d30e..7480c4f5 100644
 --- a/apps/desktop/tests/welcome-window.spec.ts
 +++ b/apps/desktop/tests/welcome-window.spec.ts
 @@ -134,6 +134,12 @@ describe('desktop welcome window', () => {

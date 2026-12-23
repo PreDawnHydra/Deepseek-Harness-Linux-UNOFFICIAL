@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 8061e549..b0950d4c 100644
+index 660248fc..b1c7cb5a 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -27,7 +27,8 @@ import {
@@ -9,12 +9,12 @@ index 8061e549..b0950d4c 100644
 -import { resolveDesktopPolicyEnvironment } from './desktop-policy-environment.mjs'
 +import { desktopPlatformEmbedsPolicy, resolveDesktopPolicyEnvironment } from './desktop-policy-environment.mjs'
 +import { resolveDesktopLinuxFormats, resolveDesktopLinuxPackageMetadata } from './desktop-linux-packages.mjs'
- import { desktopArtifactOutput, desktopTargetBuildPaths, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
+ import { desktopArtifactOutput, desktopTargetBuildPaths, desktopTargetPlatform, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
  import { installWindowsDirectoryInstaller } from './windows-directory-installer.mjs'
  import { preserveWindowsRuntimeSignature, signWindowsCode } from './windows-runtime-signature.mjs'
-@@ -68,7 +69,13 @@ export function createElectronBuilderConfig(
+@@ -67,7 +68,13 @@ export function createElectronBuilderConfig(
    if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
-   const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
+   const packagesMacOS = resolvedPlatform === 'darwin'
    const packagesWindows = resolvedPlatform === 'win32'
 -  const policy = !packagesWindows && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
 +  // Linux carries no policy identity at all, and upstream suppresses the policy for local unsigned
@@ -27,7 +27,7 @@ index 8061e549..b0950d4c 100644
    if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
    const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
    if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
-@@ -122,6 +129,10 @@ export function createElectronBuilderConfig(
+@@ -120,6 +127,10 @@ export function createElectronBuilderConfig(
        dshDesktopAppId: appId,
        dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
        ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
@@ -38,7 +38,7 @@ index 8061e549..b0950d4c 100644
        ...buildVersion === productVersion ? {} : { version: buildVersion },
        ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
      },
-@@ -131,7 +142,10 @@ export function createElectronBuilderConfig(
+@@ -129,7 +140,10 @@ export function createElectronBuilderConfig(
      // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
      artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
      directories: { output: output.directory },
@@ -50,10 +50,11 @@ index 8061e549..b0950d4c 100644
      electronDist: buildPaths.electron,
      electronFuses: { runAsNode: true },
      beforeBuild: async () => {
-@@ -267,12 +281,38 @@ export function createElectronBuilderConfig(
+@@ -265,13 +279,38 @@ export function createElectronBuilderConfig(
      // The static AppImage runtime avoids libfuse2. Recheck first launch as a regular user after upgrades.
      ...(resolvedPlatform === 'linux' ? { toolsets: { appimage: '1.0.3' } } : {}),
      linux: {
+-      syncDesktopName: true,
 -      executableName: 'deepseek-harness',
 -      executableArgs: [],
 -      icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),

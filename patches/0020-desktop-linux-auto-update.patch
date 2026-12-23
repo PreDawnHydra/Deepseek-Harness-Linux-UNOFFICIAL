@@ -108,7 +108,7 @@ index c92ac047..6633467c 100644
        throw new Error('desktop package: Linux artifacts are unsigned; pass --unsigned')
      }
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 7ee991fc..a038d1df 100644
+index b1c7cb5a..2c416a58 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -28,7 +28,7 @@ import {
@@ -117,10 +117,10 @@ index 7ee991fc..a038d1df 100644
  import { desktopPlatformEmbedsPolicy, resolveDesktopPolicyEnvironment } from './desktop-policy-environment.mjs'
 -import { resolveDesktopLinuxFormats, resolveDesktopLinuxPackageMetadata } from './desktop-linux-packages.mjs'
 +import { resolveDesktopLinuxFormats, resolveDesktopLinuxPackageMetadata, resolveDesktopLinuxUpdateFeed } from './desktop-linux-packages.mjs'
- import { desktopArtifactOutput, desktopTargetBuildPaths, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
+ import { desktopArtifactOutput, desktopTargetBuildPaths, desktopTargetPlatform, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
  import { installWindowsDirectoryInstaller } from './windows-directory-installer.mjs'
  import { preserveWindowsRuntimeSignature, signWindowsCode } from './windows-runtime-signature.mjs'
-@@ -76,6 +76,10 @@ export function createElectronBuilderConfig(
+@@ -75,6 +75,10 @@ export function createElectronBuilderConfig(
      : undefined
    const linuxFormats = resolvedPlatform === 'linux' ? resolveDesktopLinuxFormats(env) : undefined
    const linuxPackages = linuxFormats === undefined ? undefined : resolveDesktopLinuxPackageMetadata(env, linuxFormats)
@@ -131,7 +131,7 @@ index 7ee991fc..a038d1df 100644
    if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
    const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
    if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
-@@ -328,6 +332,9 @@ export function createElectronBuilderConfig(
+@@ -324,6 +328,9 @@ export function createElectronBuilderConfig(
        differentialPackage: true,
      },
      detectUpdateChannel: false,
