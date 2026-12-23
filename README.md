@@ -18,8 +18,8 @@ This port is for people who want the native Desktop window, tray and bundled run
 
 | | |
 |---|---|
-| Upstream tag | `dsh-v0.3.0-rc.4` |
-| Upstream commit | `22a53e17f6b4c38096bfa655da76c46f2f9887b3` |
+| Upstream tag | `dsh-v0.4.0-alpha.1` |
+| Upstream commit | `e018ed8b99eca2bef24dcd5299146e4e9ab002c4` |
 
 The pin lives in [`upstream.env`](upstream.env).
 
@@ -57,7 +57,7 @@ You need Node 24.9 or newer from nodejs.org (some distro builds lack TypeScript 
 git clone https://github.com/PreDawnHydra/Deepseek-Harness-Linux-UNOFFICIAL.git
 cd Deepseek-Harness-Linux-UNOFFICIAL
 ./scripts/fetch-upstream.sh     # clone the pinned upstream tag into ./upstream
-./scripts/apply-patches.sh      # apply patches/ and place the tray icon
+./scripts/apply-patches.sh      # apply patches/
 ./scripts/build.sh --all        # AppImage + deb + rpm  (or --appimage / --deb / --rpm / --dir)
 ```
 
@@ -80,12 +80,10 @@ All changes are scoped to the Linux build. 0001–0020 keep the app 1:1 with the
 | 0008, 0009, 0017 | Run the Host on the bundled standalone Node instead of Electron's Node mode (works around electron/electron#46323, where Electron's glib crashes libvips on Linux) and pass the resources path it needs |
 | 0010 | Skip the mandatory-update policy, which has no Linux channel |
 | 0012 | Read the build commit from the environment when building from a release archive |
-| 0013 | System tray (StatusNotifierItem) with a Linux PNG icon |
-| 0016 | Draw the same in-page caption menubar Windows uses, and hide the native menu bar |
 | 0020 | Turn on upstream's electron-updater for Linux when an https feed is configured (AppImage in place, deb/rpm through pkexec) |
 | 0021 | Add a **Don't ask again** checkbox to the welcome screen's API-key page, so **Set up later** can skip the sign-in prompt on every launch. Saving a key clears it. Signing out still shows the welcome screen. |
 
-Numbers 0014, 0015, 0018 and 0019 are intentionally unused. 0022 (a Linux wire name for the update feed) was retired at 0.3.0-rc.1, where upstream added the same thing.
+Numbers 0014, 0015, 0018 and 0019 are intentionally unused. 0022 (a Linux wire name for the update feed) was retired at 0.3.0-rc.1, where upstream added the same thing. 0013 (system tray) and 0016 (in-page caption menubar) were retired at 0.4.0-alpha.1, where upstream added its own Linux tray and window caption.
 
 ## Credits
 

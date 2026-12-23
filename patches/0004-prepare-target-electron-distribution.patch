@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index f1acddb8..9a9e3966 100644
+index ab38e47a..b210a5cb 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
-@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
+@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
  import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
  import { tmpdir } from 'node:os'
  import { delimiter, join, relative, resolve } from 'node:path'
@@ -11,53 +11,42 @@ index f1acddb8..9a9e3966 100644
  import { createRuntimeProjectMetadata } from '../src/project-manager.ts'
  import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
  import { parseDesktopRelease, type DesktopRelease } from '../src/release.ts'
-@@ -32,7 +32,7 @@ import {
- import {
-   signMacOSRuntime,
- } from './macos-runtime.ts'
--import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
-+import { desktopElectronExecutablePath, desktopTargetPlatform, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
- import { desktopRuntimeFileExclusion } from './runtime-file-policy.ts'
- import { verifyAppCastHelper } from './verify-app-cast-helper.ts'
- import { buildCuaAnimator } from './build-cua-animator.ts'
-@@ -42,13 +42,17 @@ import { selectOfficeEngine } from '../../../scripts/libreoffice-packages.mjs'
- 
- const APP_ROOT = resolve(import.meta.dirname, '..')
- const BUILD_PATHS = resolveDesktopTargetBuildPaths()
-+const TARGET = resolveDesktopBuildTarget()
- const DSH_OUTPUT_ROOT = BUILD_PATHS.dsh
- const BUILD_ROOT = mkdtempSync(join(tmpdir(), 'dsh-desktop-runtime-'))
- const STORE_ROOT = BUILD_PATHS.pnpmStore
- const RUNTIME_ROOT = BUILD_PATHS.runtime
+@@ -51,9 +51,14 @@ const RUNTIME_ROOT = BUILD_PATHS.runtime
  const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
  const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
--const NODE = preparedElectronExecutable(BUILD_PATHS.electron, desktopTargetPlatform(resolveDesktopBuildTarget()).platform)
-+const ELECTRON = join(BUILD_PATHS.electron, desktopElectronExecutablePath(TARGET))
+ const TARGET = desktopTargetPlatform(resolveDesktopBuildTarget())
+-const NODE = preparedElectronExecutable(BUILD_PATHS.electron, TARGET.platform)
++const ELECTRON = preparedElectronExecutable(BUILD_PATHS.electron, TARGET.platform)
 +// The payload is installed and smoked under the runtime that will host it, so the native binaries it
 +// resolves are the ones the shipped Host loads.
-+const HOST_RUNTIME = desktopNodeRuntime(desktopTargetPlatform(TARGET).platform, ELECTRON, join(RUNTIME_ROOT, 'primary-runtime'))
++const HOST_RUNTIME = desktopNodeRuntime(TARGET.platform, ELECTRON, join(RUNTIME_ROOT, 'primary-runtime'))
+ // A Windows host may not run the target CPU, so pnpm runs under the workspace Electron of the same release.
+-const BUILD_NODE = TARGET.platform === 'win32' ? createRequire(import.meta.url)('electron') as string : NODE
++const BUILD_RUNTIME = TARGET.platform === 'win32'
++  ? { executable: createRequire(import.meta.url)('electron') as string, electron: true }
++  : HOST_RUNTIME
  const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
  
  function manifestVersion(path: string, subject: string): string {
-@@ -82,7 +86,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
+@@ -87,7 +92,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
      const userConfig = join(config, 'npmrc')
      mkdirSync(config, { recursive: true })
      writeFileSync(userConfig, '')
--    const child = spawn(NODE, [
-+    const child = spawn(HOST_RUNTIME.executable, [
+-    const child = spawn(BUILD_NODE, [
++    const child = spawn(BUILD_RUNTIME.executable, [
        '--expose-internals',
        PNPM,
        `--config.registry=${registry}`,
-@@ -102,7 +106,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
-         NPM_CONFIG_REGISTRY: registry,
+@@ -110,7 +115,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
          NPM_CONFIG_STORE_DIR: STORE_ROOT,
          NPM_CONFIG_USERCONFIG: userConfig,
--        ...desktopNodeEnvironment(NODE, join(RUNTIME_ROOT, 'bin'), {}),
-+        ...desktopNodeEnvironment(HOST_RUNTIME, join(RUNTIME_ROOT, 'bin'), {}),
+         npm_config_arch: TARGET.arch,
+-        ...desktopNodeEnvironment(BUILD_NODE, join(RUNTIME_ROOT, 'bin'), {}),
++        ...desktopNodeEnvironment(BUILD_RUNTIME, join(RUNTIME_ROOT, 'bin'), {}),
          PATH: `${join(RUNTIME_ROOT, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
          XDG_CACHE_HOME: join(PNPM_BUILD_STATE, 'cache'),
          XDG_CONFIG_HOME: config,
-@@ -196,7 +200,7 @@ async function main(): Promise<void> {
+@@ -205,7 +210,7 @@ async function main(): Promise<void> {
      })
      const descriptor = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:verify-before-smoke', () => verifyDesktopRuntime(DSH_OUTPUT_ROOT, release.version, target))
      if (!process.argv.includes('--defer-runtime-smoke')) {
@@ -67,7 +56,7 @@ index f1acddb8..9a9e3966 100644
      }
    } catch (error) {
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 26a1d34b..f5e464d7 100644
+index ca6fc083..c80c96b6 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
 @@ -8,7 +8,8 @@ import { parseArgs } from 'node:util'
@@ -80,7 +69,7 @@ index 26a1d34b..f5e464d7 100644
  import { packagingStep } from './packaging-step.mjs'
  import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
  import { prepareDesktopCli } from './prepare-cli.ts'
-@@ -20,22 +21,19 @@ const RUNTIME_ROOT = BUILD_PATHS.runtime
+@@ -20,14 +21,13 @@ const RUNTIME_ROOT = BUILD_PATHS.runtime
  type DesktopTarget = ReturnType<typeof desktopTargetPlatform>
  
  /** Extract the target Electron distribution and return its embedded Node version. */
@@ -93,8 +82,10 @@ index 26a1d34b..f5e464d7 100644
    rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
 -  const executable = preparedElectronExecutable(BUILD_PATHS.electron, platform)
-   return execFileSync(executable, ['-p', 'process.versions.node'], {
-     encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+   // A Windows host may not run the target CPU. The workspace Electron is the same release and embeds the same Node.
+   const probe = platform === 'win32' ? require('electron') as string : executable
+   return execFileSync(probe, ['-p', 'process.versions.node'], {
+@@ -35,9 +35,7 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
    }).trim()
  }
  
@@ -105,7 +96,7 @@ index 26a1d34b..f5e464d7 100644
    const cli = join(RUNTIME_ROOT, 'cli')
    prepareDesktopCli(cli, platform)
    if (platform === 'darwin') {
-@@ -50,24 +48,46 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
+@@ -52,24 +50,46 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
  
  async function main(): Promise<void> {
    const { values } = parseArgs({ options: { 'defer-primary-runtime-smoke': { type: 'boolean', default: false } } })
