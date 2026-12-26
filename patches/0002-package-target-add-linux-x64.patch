@@ -25,7 +25,7 @@ index 071fa477..df78fa57 100644
    const environment = options.environment ?? process.env
    const repositoryRoot = options.repositoryRoot ?? REPOSITORY_ROOT
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index 730022c4..595ca2e0 100644
+index ca8893ab..bfba09fe 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
 @@ -90,6 +90,13 @@ const TARGETS: Record<DesktopBuildTarget, DesktopPackageTarget> = {
