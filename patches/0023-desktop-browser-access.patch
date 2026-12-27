@@ -1,0 +1,1611 @@
+diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
+index 799d1fb2..8f42759c 100644
+--- a/packages/bundle/web-app/cordis.patch.yml
++++ b/packages/bundle/web-app/cordis.patch.yml
+@@ -119,10 +119,13 @@
+     # Resolve bind host, SSH launch, and display once at boot, mount the
+     # matching directory-picker backend, and advertise the choice to every
+     # page; the package's browser half then fills the workspace directory flows
+-    # with the matching surface Factory registered by the rows below. There is
+-    # no runtime override of the sampled interaction.
++    # with the matching surface Factory registered by the rows below. Desktop
++    # pins browse: its window opens the native chooser without the Host, and a
++    # browser on another device needs the in-page one.
+     - id: directory-picker
+       name: '@deepseek-ai/dsh-host-directory-picker-auto'
++      config:
++        browse: !!js "ctx.get('profileContext')?.name === 'desktop'"
+ 
+     # Read-only projection of current Loader entries for trusted client RPCs.
+     - id: plugin-inventory
+@@ -274,8 +277,12 @@
+         # The listener's bind IP is accepted separately from this list.
+         trustedHosts: !!js ctx.webStartup.trustedHosts
+ 
++    # Desktop binds a new loopback port on every launch; a fixed realm keeps signed-in
++    # browsers listed and revocable across launches.
+     - id: authentication-token
+       name: '@deepseek-ai/dsh-host-authentication-token'
++      config:
++        logoutRealm: !!js "ctx.get('profileContext')?.name === 'desktop' ? 'desktop' : undefined"
+ 
+     # Raw Blob and ReadableStream uploads run independently of Connection's
+     # RPC and generation service.
+@@ -400,8 +407,12 @@
+     - id: ui-device-info
+       name: '@deepseek-ai/dsh-client-ui-device-info'
+ 
++    # Desktop owns its listener address, so its settings choose where browsers reach it.
+     - id: remote-connection
+       name: '@deepseek-ai/dsh-client-remote-connection'
++      config:
++        logoutRealm: !!js "ctx.get('profileContext')?.name === 'desktop' ? 'desktop' : undefined"
++        webAccessDirectory: !!js "ctx.get('profileContext')?.name === 'desktop' ? ctx.get('profileContext').dir : undefined"
+ 
+     - id: ui-settings-models
+       name: '@deepseek-ai/dsh-client-ui-settings-models'
+diff --git a/packages/client/connection/src/rpc-host.ts b/packages/client/connection/src/rpc-host.ts
+index 193f8ac8..9e46c6db 100644
+--- a/packages/client/connection/src/rpc-host.ts
++++ b/packages/client/connection/src/rpc-host.ts
+@@ -132,7 +132,9 @@ export class HostConnectionService extends Service implements HostConnectionHand
+   /** Check the deployment's request-source policy without credential verification. */
+   private isTrustedRequest(request: ConnectionTrustRequest): boolean {
+     const carrier = this.owner.get('webServer')
+-    return isTrustedApiRequest(request, this.trustedHosts, carrier?.host, carrier?.protocol ?? 'http:')
++    const protocol = carrier?.protocol ?? 'http:'
++    return [carrier?.host, ...carrier?.additionalHosts ?? []]
++      .some(host => isTrustedApiRequest(request, this.trustedHosts, host, protocol))
+   }
+ 
+   /**
+diff --git a/packages/client/remote-connection/src/client/RemoteConnectionSection.tsx b/packages/client/remote-connection/src/client/RemoteConnectionSection.tsx
+index 72d5efa8..f6222729 100644
+--- a/packages/client/remote-connection/src/client/RemoteConnectionSection.tsx
++++ b/packages/client/remote-connection/src/client/RemoteConnectionSection.tsx
+@@ -4,6 +4,7 @@ import { Button, IconWarningOutlineMedium, StateDot } from '@deepseek-ai/dsh-cli
+ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+ import type { RemoteConnectionContentProps } from './slots.ts'
+ import { PairingRequests } from './PairingRequests.tsx'
++import { WebAccessCard } from './WebAccessCard.tsx'
+ import css from './RemoteConnectionSection.module.css'
+ 
+ /** Renderer-derived section data, localized copy, and actions. */
+@@ -15,10 +16,17 @@ export type RemoteConnectionSectionProps = RemoteConnectionContentProps & PropsL
+  * @returns Remote connection settings content.
+  */
+ export function RemoteConnectionSection(props: RemoteConnectionSectionProps) {
+-  const { t, useRemoteConnection, useApproval } = props
++  const { t, useRemoteConnection, useApproval, useWebAccess } = props
++  const managed = useWebAccess(state => state.managed)
++  const reachable = useWebAccess(state => !state.managed || state.status?.phase === 'listening')
+   const pairingAvailable = useApproval(state => state.available)
+   const available = useRemoteConnection(state => state.deployment?.availability === 'available')
+   const loading = useRemoteConnection(state => state.phase === 'loading' && state.deployment === null)
++  // The Desktop window's own address serves no browser until browser access is listening.
++  if (!reachable) return <section className={css.section} aria-label={t('title')}>
++    <h2 className={css.title}>{t('title')}</h2>
++    <WebAccessCard {...props} />
++  </section>
+   if (loading) return <section className={css.section} aria-label={t('title')}>
+     <AccessAddressCard {...props} />
+     {pairingAvailable && <PairingRequests {...props} />}
+@@ -26,6 +34,7 @@ export function RemoteConnectionSection(props: RemoteConnectionSectionProps) {
+   </section>
+   return <section className={css.section} aria-label={t('title')}>
+     <h2 className={css.title}>{t('title')}</h2>
++    {managed && <WebAccessCard {...props} />}
+     <ConnectionNotice {...props} />
+     <AccessAddressCard {...props} />
+     {available && <QrLoginCard {...props} />}
+diff --git a/packages/client/remote-connection/src/client/WebAccessCard.module.css b/packages/client/remote-connection/src/client/WebAccessCard.module.css
+new file mode 100644
+index 00000000..d3b1acfc
+--- /dev/null
++++ b/packages/client/remote-connection/src/client/WebAccessCard.module.css
+@@ -0,0 +1,77 @@
++.row {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 24px;
++}
++
++.text {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  min-width: 0;
++}
++
++.fields {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 16px;
++}
++
++.field {
++  display: flex;
++  flex-direction: column;
++  align-items: flex-start;
++  gap: 4px;
++  min-width: 0;
++}
++
++.label {
++  font-size: 12px;
++  line-height: 18px;
++  color: var(--dsw-alias-label-tertiary);
++}
++
++.selector {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++  max-width: 100%;
++  height: 32px;
++  padding: 0 10px;
++  border: 0.5px solid var(--dsw-alias-border-l2);
++  border-radius: var(--dsw-radius-sm);
++  background: transparent;
++  font: inherit;
++  font-size: 13px;
++  line-height: 20px;
++  color: var(--dsw-alias-label-primary);
++  cursor: pointer;
++}
++
++.selector:disabled {
++  cursor: default;
++  opacity: 0.6;
++}
++
++@media (hover: hover) {
++  .selector:not(:disabled):hover {
++    background: var(--dsw-alias-interactive-bg-hover);
++  }
++}
++
++.value {
++  overflow: hidden;
++  white-space: nowrap;
++  text-overflow: ellipsis;
++}
++
++.chevron {
++  flex: none;
++}
++
++.invalid {
++  font-size: 12px;
++  line-height: 18px;
++  color: var(--dsw-alias-state-error-primary);
++}
+diff --git a/packages/client/remote-connection/src/client/WebAccessCard.tsx b/packages/client/remote-connection/src/client/WebAccessCard.tsx
+new file mode 100644
+index 00000000..cf63ebaf
+--- /dev/null
++++ b/packages/client/remote-connection/src/client/WebAccessCard.tsx
+@@ -0,0 +1,98 @@
++/** Desktop control for serving the running application to browsers on other devices. */
++import { useCallback, useState, type ChangeEvent, type KeyboardEvent } from 'react'
++import { IconChevronDownOutlineRegular, Input, Menu, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
++import type { WebAccessStatus } from '../types.ts'
++import type { RemoteConnectionSectionProps } from './RemoteConnectionSection.tsx'
++import section from './RemoteConnectionSection.module.css'
++import css from './WebAccessCard.module.css'
++
++type CardProps = Pick<RemoteConnectionSectionProps, 't' | 'useWebAccess' | 'setWebAccess'>
++
++const KIND_LABEL = { vpn: 'webAccessVpn', lan: 'webAccessLan', loopback: 'webAccessLoopback' } as const
++
++/**
++ * Render the browser-access switch, its address and port, and why it is not reachable yet.
++ * @param props - accepted status, change action, and localized copy.
++ * @returns the card, or null until the Host reports that this window controls browser access.
++ */
++export function WebAccessCard({ t, useWebAccess, setWebAccess }: CardProps) {
++  const { status, saving, failed } = useWebAccess(state => state)
++  const enabled = status !== null && status.phase !== 'off'
++  const address = status?.address ?? status?.addresses[0]?.address ?? ''
++  const port = status?.port ?? 0
++  const toggle = useCallback((next: boolean): void => { setWebAccess(next, address, port) }, [setWebAccess, address, port])
++  const selectAddress = useCallback((next: string): void => { setWebAccess(enabled, next, port) }, [setWebAccess, enabled, port])
++  const changePort = useCallback((next: number): void => { setWebAccess(enabled, address, next) }, [setWebAccess, enabled, address])
++  if (status === null) return null
++  return <section className={section.card} aria-label={t('webAccessTitle')} aria-busy={saving || undefined}>
++    <div className={css.row}>
++      <div className={css.text}>
++        <h3 className={section.methodTitle}>{t('webAccessTitle')}</h3>
++        <p className={section.description}>{t('webAccessDescription')}</p>
++      </div>
++      <Switch checked={enabled} disabled={saving} label={t('webAccessTitle')} onChange={toggle} />
++    </div>
++    <div className={css.fields}>
++      <AddressField t={t} status={status} address={address} disabled={saving} onSelect={selectAddress} />
++      <PortField key={port} t={t} port={port} disabled={saving} onCommit={changePort} />
++    </div>
++    <Outcome t={t} status={status} />
++    {failed && <p className={section.error} role="alert">{t('webAccessSaveFailed')}</p>}
++  </section>
++}
++
++function Outcome({ t, status }: Pick<CardProps, 't'> & { status: WebAccessStatus }) {
++  const values = { address: status.address ?? '', port: String(status.port) }
++  if (status.phase === 'waiting') return <p className={section.description} role="status">{t('webAccessWaiting', values)}</p>
++  if (status.phase === 'port-in-use') return <p className={section.error} role="alert">{t('webAccessPortInUse', values)}</p>
++  if (status.phase === 'failed') return <p className={section.error} role="alert">{t('webAccessFailed', values)}</p>
++  return null
++}
++
++function AddressField({ t, status, address, disabled, onSelect }: Pick<CardProps, 't'> & {
++  status: WebAccessStatus
++  address: string
++  disabled: boolean
++  onSelect: (address: string) => void
++}) {
++  const [open, setOpen] = useState(false)
++  const close = useCallback((): void => { setOpen(false) }, [])
++  const toggle = useCallback((): void => { setOpen(value => !value) }, [])
++  const select = useCallback((id: string): void => {
++    setOpen(false)
++    if (id !== address) onSelect(id)
++  }, [address, onSelect])
++  const items = status.addresses.map(row => ({
++    id: row.address,
++    label: row.kind === 'loopback' ? `${row.address} · ${t('webAccessLoopback')}` : `${row.address} · ${t(KIND_LABEL[row.kind])} (${row.interface})`,
++  }))
++  return <div className={css.field}>
++    <span className={css.label}>{t('webAccessAddress')}</span>
++    <Menu open={open} onClose={close} portal align="start" selectedId={address} items={items}
++      onSelect={select}
++      anchor={<button type="button" className={css.selector} disabled={disabled} aria-label={t('webAccessAddress')}
++        aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
++        <span className={css.value}>{items.find(item => item.id === address)?.label ?? address}</span>
++        <IconChevronDownOutlineRegular className={css.chevron} />
++      </button>} />
++  </div>
++}
++
++function PortField({ t, port, disabled, onCommit }: Pick<CardProps, 't'> & {
++  port: number
++  disabled: boolean
++  onCommit: (port: number) => void
++}) {
++  const [text, setText] = useState(String(port))
++  const next = /^\d{1,5}$/u.test(text) ? Number(text) : Number.NaN
++  const valid = next >= 1024 && next <= 65_535
++  const commit = useCallback((): void => { if (valid && next !== port) onCommit(next) }, [valid, next, port, onCommit])
++  const onChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setText(event.target.value) }, [])
++  const onKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>): void => { if (event.key === 'Enter') commit() }, [commit])
++  return <div className={css.field}>
++    <span className={css.label}>{t('webAccessPort')}</span>
++    <Input size={6} inputMode="numeric" value={text} disabled={disabled} aria-label={t('webAccessPort')}
++      aria-invalid={!valid} onChange={onChange} onBlur={commit} onKeyDown={onKeyDown} />
++    {!valid && <span className={css.invalid} role="alert">{t('webAccessPortInvalid')}</span>}
++  </div>
++}
+diff --git a/packages/client/remote-connection/src/client/index.ts b/packages/client/remote-connection/src/client/index.ts
+index bba5d4bb..de190169 100644
+--- a/packages/client/remote-connection/src/client/index.ts
++++ b/packages/client/remote-connection/src/client/index.ts
+@@ -20,6 +20,7 @@ import { LoginLinkController } from './login-link-controller.ts'
+ import { LoginLinkToast } from './LoginLinkToast.tsx'
+ import { RemoteConnectionSection } from './RemoteConnectionSection.tsx'
+ import { RemoteConnectionSettings } from './RemoteConnectionSettings.tsx'
++import { WebAccessController } from './web-access-controller.ts'
+ import { PairingApproval } from './pairing-approval.ts'
+ import { requestsResource } from './pairing-resource.ts'
+ import { PairingToast, type PairingInjected } from './PairingRequests.tsx'
+@@ -45,7 +46,6 @@ export const inject = ['slots', 'locale', 'remote', 'remoteAccess', 'resources',
+  */
+ export async function apply(ctx: Context): Promise<void> {
+   await ctx.remote.$mount(remoteConnectionRemote)
+-  if ('dshDesktop' in globalThis) return
+   ctx.effect(() => ctx.locale.register('remoteConnection', { en, zh, ja, es, fr, de, ru, pt }), 'remote-connection: dictionaries')
+   let loginLink: LoginLinkController | undefined
+   function checkOnFailure<Args extends unknown[], T>(call: (...args: Args) => Promise<RemoteResult<T>>) {
+@@ -98,12 +98,16 @@ export async function apply(ctx: Context): Promise<void> {
+       decide: (id, decision) => approval.decide(id, decision),
+       dismiss: () => { approval.dismiss() },
+     })
++    const webAccess = new WebAccessController({
++      webAccess: checkOnFailure(remote.webAccess), setWebAccess: checkOnFailure(remote.setWebAccess),
++    }, 'dshDesktop' in globalThis, () => { void controller.load() })
+     const invitationFace = controller.inject()
++    const webAccessFace = webAccess.inject()
+     const linkFace = link.inject()
+     const approvalFace = pairingFace()
+     const face = {
+-      ...invitationFace, ...linkFace, ...approvalFace,
+-      hooks: { ...invitationFace.hooks, ...linkFace.hooks, ...approvalFace.hooks },
++      ...invitationFace, ...linkFace, ...approvalFace, ...webAccessFace,
++      hooks: { ...invitationFace.hooks, ...linkFace.hooks, ...approvalFace.hooks, ...webAccessFace.hooks },
+     }
+     scope.effect(() => () => controller.dispose(), 'remote-connection: invitation lifetime')
+     scope.effect(() => {
+@@ -121,11 +125,13 @@ export async function apply(ctx: Context): Promise<void> {
+     const visit = () => {
+       visiting = true
+       activateLink()
++      const leaveWebAccess = webAccess.open()
+       const state = controller.store.getSnapshot()
+       if (state.deployment !== null) void link.load()
+       else if (generation.getSnapshot() !== undefined && state.phase === 'error') void controller.load()
+       return () => {
+         visiting = false
++        leaveWebAccess()
+         link.leave()
+       }
+     }
+diff --git a/packages/client/remote-connection/src/client/locales.ts b/packages/client/remote-connection/src/client/locales.ts
+index 76920121..2368ca86 100644
+--- a/packages/client/remote-connection/src/client/locales.ts
++++ b/packages/client/remote-connection/src/client/locales.ts
+@@ -4,6 +4,18 @@ import * as pairing from './pairing-locales.ts'
+ /** English dictionary and key authority. */
+ export const en = {
+   ...pairing.en,
++  webAccessTitle: 'Open in a browser',
++  webAccessDescription: 'While this app is running, use the same chats from a browser on another device. Messages sent there appear here, and messages sent here appear there. Anyone who signs in can control this computer through DeepSeek Harness.',
++  webAccessAddress: 'Address',
++  webAccessPort: 'Port',
++  webAccessVpn: 'VPN',
++  webAccessLan: 'Local network',
++  webAccessLoopback: 'This computer only',
++  webAccessWaiting: 'Waiting for the network with {address}. Browsers can connect once it is up.',
++  webAccessPortInUse: 'Port {port} is already in use. Choose another port, or close the app using it.',
++  webAccessFailed: 'Could not listen on {address}:{port}. Choose another address or port.',
++  webAccessSaveFailed: 'Could not change browser access. Try again.',
++  webAccessPortInvalid: 'Enter a port from 1024 to 65535.',
+   title: 'Remote connection',
+   qrTitle: 'QR code login',
+   addressTitle: 'Access address',
+@@ -43,6 +55,18 @@ export type RemoteConnectionLocaleKey = keyof typeof en
+ /** Simplified Chinese dictionary. */
+ export const zh: Record<RemoteConnectionLocaleKey, string> = {
+   ...pairing.zh,
++  webAccessTitle: '在浏览器中打开',
++  webAccessDescription: '本应用运行时，可在其他设备的浏览器中使用相同的对话。两边发送的消息会实时同步。登录者可通过 DeepSeek Harness 控制这台电脑。',
++  webAccessAddress: '地址',
++  webAccessPort: '端口',
++  webAccessVpn: 'VPN',
++  webAccessLan: '局域网',
++  webAccessLoopback: '仅限本机',
++  webAccessWaiting: '正在等待 {address} 所在的网络，连接后即可从浏览器访问',
++  webAccessPortInUse: '端口 {port} 已被占用，请更换端口或关闭占用它的应用',
++  webAccessFailed: '无法监听 {address}:{port}，请更换地址或端口',
++  webAccessSaveFailed: '无法更改浏览器访问设置，请重试',
++  webAccessPortInvalid: '请输入 1024 到 65535 之间的端口',
+   title: '远程连接',
+   qrTitle: '二维码登录',
+   addressTitle: '访问地址',
+@@ -82,6 +106,18 @@ export const zh: Record<RemoteConnectionLocaleKey, string> = {
+ /** Japanese dictionary. */
+ export const ja: Record<RemoteConnectionLocaleKey, string> = {
+   ...pairing.ja,
++  webAccessTitle: 'ブラウザで開く',
++  webAccessDescription: 'このアプリの実行中は、別の端末のブラウザから同じチャットを利用できます。どちらで送信したメッセージも両方に表示されます。ログインした人は DeepSeek Harness を通じてこのコンピューターを操作できます。',
++  webAccessAddress: 'アドレス',
++  webAccessPort: 'ポート',
++  webAccessVpn: 'VPN',
++  webAccessLan: 'ローカルネットワーク',
++  webAccessLoopback: 'このコンピューターのみ',
++  webAccessWaiting: '{address} のネットワークを待っています。接続されるとブラウザからアクセスできます。',
++  webAccessPortInUse: 'ポート {port} は使用中です。別のポートを選ぶか、使用中のアプリを終了してください。',
++  webAccessFailed: '{address}:{port} で待ち受けできません。別のアドレスまたはポートを選んでください。',
++  webAccessSaveFailed: 'ブラウザアクセスを変更できませんでした。もう一度お試しください。',
++  webAccessPortInvalid: '1024～65535 のポートを入力してください。',
+   title: 'リモート接続',
+   qrTitle: 'QRコードでログイン',
+   addressTitle: 'アクセスアドレス',
+@@ -117,6 +153,18 @@ export const ja: Record<RemoteConnectionLocaleKey, string> = {
+ /** Spanish dictionary. */
+ export const es: Record<RemoteConnectionLocaleKey, string> = {
+   ...pairing.es,
++  webAccessTitle: 'Abrir en un navegador',
++  webAccessDescription: 'Mientras esta aplicación esté abierta, usa los mismos chats desde un navegador en otro dispositivo. Los mensajes enviados en uno aparecen en el otro. Quien inicie sesión puede controlar este equipo mediante DeepSeek Harness.',
++  webAccessAddress: 'Dirección',
++  webAccessPort: 'Puerto',
++  webAccessVpn: 'VPN',
++  webAccessLan: 'Red local',
++  webAccessLoopback: 'Solo este equipo',
++  webAccessWaiting: 'Esperando la red con {address}. Los navegadores podrán conectarse cuando esté activa.',
++  webAccessPortInUse: 'El puerto {port} ya está en uso. Elige otro puerto o cierra la aplicación que lo usa.',
++  webAccessFailed: 'No se pudo escuchar en {address}:{port}. Elige otra dirección u otro puerto.',
++  webAccessSaveFailed: 'No se pudo cambiar el acceso desde el navegador. Inténtalo de nuevo.',
++  webAccessPortInvalid: 'Introduce un puerto entre 1024 y 65535.',
+   title: 'Conexión remota',
+   qrTitle: 'Inicio de sesión con QR',
+   addressTitle: 'Dirección de acceso',
+@@ -152,6 +200,18 @@ export const es: Record<RemoteConnectionLocaleKey, string> = {
+ /** French dictionary. */
+ export const fr: Record<RemoteConnectionLocaleKey, string> = {
+   ...pairing.fr,
++  webAccessTitle: 'Ouvrir dans un navigateur',
++  webAccessDescription: 'Tant que cette application est ouverte, utilisez les mêmes discussions depuis un navigateur sur un autre appareil. Les messages envoyés d’un côté apparaissent de l’autre. Toute personne connectée peut contrôler cet ordinateur via DeepSeek Harness.',
++  webAccessAddress: 'Adresse',
++  webAccessPort: 'Port',
++  webAccessVpn: 'VPN',
++  webAccessLan: 'Réseau local',
++  webAccessLoopback: 'Cet ordinateur uniquement',
++  webAccessWaiting: 'En attente du réseau avec {address}. Les navigateurs pourront se connecter dès qu’il sera actif.',
++  webAccessPortInUse: 'Le port {port} est déjà utilisé. Choisissez un autre port ou fermez l’application qui l’utilise.',
++  webAccessFailed: 'Impossible d’écouter sur {address}:{port}. Choisissez une autre adresse ou un autre port.',
++  webAccessSaveFailed: 'Impossible de modifier l’accès par navigateur. Réessayez.',
++  webAccessPortInvalid: 'Saisissez un port entre 1024 et 65535.',
+   title: 'Connexion à distance',
+   qrTitle: 'Connexion par code QR',
+   addressTitle: 'Adresse d’accès',
+@@ -187,6 +247,18 @@ export const fr: Record<RemoteConnectionLocaleKey, string> = {
+ /** German dictionary. */
+ export const de: Record<RemoteConnectionLocaleKey, string> = {
+   ...pairing.de,
++  webAccessTitle: 'Im Browser öffnen',
++  webAccessDescription: 'Solange diese App läuft, können Sie dieselben Chats im Browser eines anderen Geräts verwenden. Nachrichten erscheinen auf beiden Seiten. Wer sich anmeldet, kann diesen Computer über DeepSeek Harness steuern.',
++  webAccessAddress: 'Adresse',
++  webAccessPort: 'Port',
++  webAccessVpn: 'VPN',
++  webAccessLan: 'Lokales Netzwerk',
++  webAccessLoopback: 'Nur dieser Computer',
++  webAccessWaiting: 'Warten auf das Netzwerk mit {address}. Browser können sich verbinden, sobald es aktiv ist.',
++  webAccessPortInUse: 'Port {port} wird bereits verwendet. Wählen Sie einen anderen Port oder schließen Sie die App, die ihn verwendet.',
++  webAccessFailed: '{address}:{port} kann nicht geöffnet werden. Wählen Sie eine andere Adresse oder einen anderen Port.',
++  webAccessSaveFailed: 'Der Browserzugriff konnte nicht geändert werden. Versuchen Sie es erneut.',
++  webAccessPortInvalid: 'Geben Sie einen Port von 1024 bis 65535 ein.',
+   title: 'Fernverbindung',
+   qrTitle: 'Anmeldung per QR-Code',
+   addressTitle: 'Zugriffsadresse',
+@@ -222,6 +294,18 @@ export const de: Record<RemoteConnectionLocaleKey, string> = {
+ /** Russian dictionary. */
+ export const ru: Record<RemoteConnectionLocaleKey, string> = {
+   ...pairing.ru,
++  webAccessTitle: 'Открыть в браузере',
++  webAccessDescription: 'Пока это приложение запущено, теми же чатами можно пользоваться в браузере на другом устройстве. Сообщения появляются с обеих сторон. Любой, кто войдёт, сможет управлять этим компьютером через DeepSeek Harness.',
++  webAccessAddress: 'Адрес',
++  webAccessPort: 'Порт',
++  webAccessVpn: 'VPN',
++  webAccessLan: 'Локальная сеть',
++  webAccessLoopback: 'Только этот компьютер',
++  webAccessWaiting: 'Ожидание сети с адресом {address}. Браузеры смогут подключиться, когда она заработает.',
++  webAccessPortInUse: 'Порт {port} уже занят. Выберите другой порт или закройте приложение, которое его использует.',
++  webAccessFailed: 'Не удалось открыть {address}:{port}. Выберите другой адрес или порт.',
++  webAccessSaveFailed: 'Не удалось изменить доступ из браузера. Повторите попытку.',
++  webAccessPortInvalid: 'Введите порт от 1024 до 65535.',
+   title: 'Удалённое подключение',
+   qrTitle: 'Вход по QR-коду',
+   addressTitle: 'Адрес доступа',
+@@ -257,6 +341,18 @@ export const ru: Record<RemoteConnectionLocaleKey, string> = {
+ /** Portuguese dictionary. */
+ export const pt: Record<RemoteConnectionLocaleKey, string> = {
+   ...pairing.pt,
++  webAccessTitle: 'Abrir no navegador',
++  webAccessDescription: 'Enquanto este aplicativo estiver aberto, use as mesmas conversas em um navegador de outro dispositivo. As mensagens enviadas em um aparecem no outro. Quem entrar pode controlar este computador pelo DeepSeek Harness.',
++  webAccessAddress: 'Endereço',
++  webAccessPort: 'Porta',
++  webAccessVpn: 'VPN',
++  webAccessLan: 'Rede local',
++  webAccessLoopback: 'Somente este computador',
++  webAccessWaiting: 'Aguardando a rede com {address}. Os navegadores poderão se conectar quando ela estiver ativa.',
++  webAccessPortInUse: 'A porta {port} já está em uso. Escolha outra porta ou feche o aplicativo que a usa.',
++  webAccessFailed: 'Não foi possível escutar em {address}:{port}. Escolha outro endereço ou outra porta.',
++  webAccessSaveFailed: 'Não foi possível alterar o acesso pelo navegador. Tente novamente.',
++  webAccessPortInvalid: 'Digite uma porta de 1024 a 65535.',
+   title: 'Conexão remota',
+   qrTitle: 'Login por código QR',
+   addressTitle: 'Endereço de acesso',
+diff --git a/packages/client/remote-connection/src/client/slots.ts b/packages/client/remote-connection/src/client/slots.ts
+index ad5e0081..c0df09cb 100644
+--- a/packages/client/remote-connection/src/client/slots.ts
++++ b/packages/client/remote-connection/src/client/slots.ts
+@@ -4,6 +4,7 @@ import type { SettingsSectionOwnerProps } from '@deepseek-ai/dsh-client-ui-setti
+ import type { RemoteConnectionFace } from './remote-connection-controller.ts'
+ import type { LoginLinkFace } from './login-link-controller.ts'
+ import type { PairingInjected } from './PairingRequests.tsx'
++import type { WebAccessFace } from './web-access-controller.ts'
+ 
+ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+   interface SlotMap {
+@@ -17,7 +18,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+       kind: 'single'
+       scope: 'root'
+       owner: SettingsSectionOwnerProps
+-      inject: RemoteConnectionFace & LoginLinkFace & PairingInjected
++      inject: RemoteConnectionFace & LoginLinkFace & PairingInjected & WebAccessFace
+     }
+     /**
+      * Additional options rendered after the active Remote connection panel.
+@@ -28,7 +29,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+       kind: 'list'
+       scope: 'root'
+       owner: SettingsSectionOwnerProps
+-      inject: RemoteConnectionFace & LoginLinkFace & PairingInjected
++      inject: RemoteConnectionFace & LoginLinkFace & PairingInjected & WebAccessFace
+     }
+   }
+ }
+diff --git a/packages/client/remote-connection/src/client/web-access-controller.ts b/packages/client/remote-connection/src/client/web-access-controller.ts
+new file mode 100644
+index 00000000..748ba098
+--- /dev/null
++++ b/packages/client/remote-connection/src/client/web-access-controller.ts
+@@ -0,0 +1,94 @@
++/** Browser-access choice shown in the Desktop window; the Host owns the listener and the saved value. */
++import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
++import type { TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
++import type { WebAccessStatus } from '../types.ts'
++
++/** Accepted Host status plus the outcome of the latest change. */
++export interface WebAccessState {
++  /** Whether this window controls browser access; false in browsers and on Hosts configured at startup. */
++  managed: boolean
++  status: WebAccessStatus | null
++  saving: boolean
++  failed: boolean
++}
++
++/** Choice actions and state bound by the slot renderer. */
++export interface WebAccessFace {
++  /** Save whether and where browsers can connect. */
++  setWebAccess: (enabled: boolean, address: string, port: number) => void
++  hooks: { webAccess: SnapshotStore<WebAccessState> }
++}
++
++/** Interval between status reads while the settings page is open. */
++const REFRESH_MS = 2000
++
++/** Reads the status while its settings page is open and applies changes one at a time. */
++export class WebAccessController {
++  /** Snapshot consumed by the settings section. */
++  readonly store: SnapshotStore<WebAccessState>
++  private timer: ReturnType<typeof setTimeout> | undefined
++  private visit: symbol | undefined
++
++  /**
++   * @param remote - owner-authenticated browser-access methods.
++   * @param managed - whether the current document is the Desktop window.
++   * @param onAddressChanged - refresh the login methods after the browser address changed.
++   */
++  constructor(
++    private readonly remote: Pick<TypertClientRemote['remoteConnection'], 'webAccess' | 'setWebAccess'>,
++    managed: boolean,
++    private readonly onAddressChanged: () => void,
++  ) {
++    this.store = createSnapshotStore<WebAccessState>({ managed, status: null, saving: false, failed: false })
++  }
++
++  /**
++   * Bind the change action and the state source.
++   * @returns the settings section's injection values.
++   */
++  inject(): WebAccessFace {
++    return {
++      setWebAccess: (enabled, address, port) => { void this.set(enabled, address, port) },
++      hooks: { webAccess: this.store },
++    }
++  }
++
++  /**
++   * Follow the Host status while the settings page is open.
++   * @returns stops following; a change already sent still completes on the Host.
++   */
++  open(): () => void {
++    if (!this.store.getSnapshot().managed) return () => {}
++    const visit = Symbol()
++    this.visit = visit
++    void this.follow(visit)
++    return () => {
++      if (this.visit !== visit) return
++      this.visit = undefined
++      clearTimeout(this.timer)
++    }
++  }
++
++  private async follow(visit: symbol): Promise<void> {
++    if (!this.store.getSnapshot().saving) {
++      const result = await this.remote.webAccess().catch(() => undefined)
++      // A change sent meanwhile returns a newer status than this read.
++      if (this.visit === visit && !this.store.getSnapshot().saving && result?.ok === true) this.accept(result.value)
++    }
++    if (this.visit === visit) this.timer = setTimeout(() => { void this.follow(visit) }, REFRESH_MS)
++  }
++
++  private async set(enabled: boolean, address: string, port: number): Promise<void> {
++    if (this.store.getSnapshot().saving) return
++    this.store.update((state) => { state.saving = true; state.failed = false })
++    const result = await this.remote.setWebAccess(enabled, address, port).catch(() => undefined)
++    this.store.update((state) => { state.saving = false; state.failed = result?.ok !== true })
++    if (result?.ok === true) this.accept(result.value)
++  }
++
++  private accept(status: WebAccessStatus | null): void {
++    const previous = this.store.getSnapshot().status
++    this.store.update((state) => { state.status = status })
++    if (previous?.url !== status?.url) this.onAddressChanged()
++  }
++}
+diff --git a/packages/client/remote-connection/src/index.ts b/packages/client/remote-connection/src/index.ts
+index 1b5d3059..d2f7d849 100644
+--- a/packages/client/remote-connection/src/index.ts
++++ b/packages/client/remote-connection/src/index.ts
+@@ -20,7 +20,8 @@ import { renderAuthenticationPage } from './login-page.ts'
+ import { PairingRequests } from './pairing-requests.ts'
+ import { registerPairingRoutes } from './pairing-routes.ts'
+ import { registerAnonymousPairing } from './anonymous-assets.ts'
+-import type { RemoteConnectionStatus, RemoteLoginId, RemoteLoginState, RemoteLoginTicket } from './types.ts'
++import { WebAccess } from './web-access.ts'
++import type { RemoteConnectionStatus, RemoteLoginId, RemoteLoginState, RemoteLoginTicket, WebAccessStatus } from './types.ts'
+ import type { PairingDecision, PairingDecisionResult, PairingRequestId, PairingRequestsValue } from './pairing-types.ts'
+ 
+ export type * from './types.ts'
+@@ -46,6 +47,10 @@ export interface Config {
+   ticketLifetimeMs: number
+   /** Interval in milliseconds between the settings panel's status reads. */
+   pollIntervalMs: number
++  /** Directory storing the browser-access choice. Set by Desktop, which owns its listener address; omitted elsewhere. */
++  webAccessDirectory?: string
++  /** Interval in milliseconds between checks that browser access follows the chosen network. Default: 5000. */
++  webAccessCheckIntervalMs?: number
+   /** Limits for anonymous requests and approval delivery. */
+   pairing: {
+     /** Lifetime in milliseconds, including retries of approved delivery. Default: 300000. */
+@@ -65,7 +70,7 @@ export interface Config {
+   }
+ }
+ 
+-type ResolvedConfig = Config & Required<Pick<Config, 'browserLogout' | 'logoutCloseTimeoutMs'>>
++type ResolvedConfig = Config & Required<Pick<Config, 'browserLogout' | 'logoutCloseTimeoutMs' | 'webAccessCheckIntervalMs'>>
+ 
+ /** Owner-authorized browser login through QR codes, private links, or pairing requests. */
+ export default class RemoteConnection extends TypertRemoteService {
+@@ -77,6 +82,8 @@ export default class RemoteConnection extends TypertRemoteService {
+     logoutCloseTimeoutMs: z.natural().min(1).max(2_147_483_647).default(3000),
+     ticketLifetimeMs: z.natural().min(1).max(2_147_483_647).default(120_000),
+     pollIntervalMs: z.natural().min(100).max(2_147_483_647).default(1000),
++    webAccessDirectory: z.string().min(1),
++    webAccessCheckIntervalMs: z.natural().min(100).max(2_147_483_647).default(5000),
+     pairing: z.object({
+       requestTtlMs: z.natural().min(1).max(2_147_483_647).default(300_000),
+       maxRequests: z.natural().min(1).default(32),
+@@ -95,6 +102,7 @@ export default class RemoteConnection extends TypertRemoteService {
+   private readonly lifetime = new AbortController()
+   private readonly pending = new Set<Promise<unknown>>()
+   private readonly requests = new Set<import('node:http').IncomingMessage>()
++  private readonly webAccessListener: WebAccess | undefined
+   private disposed = false
+ 
+   /**
+@@ -113,6 +121,15 @@ export default class RemoteConnection extends TypertRemoteService {
+     }
+     this.pairing = new PairingRequests(config.pairing)
+     this.owner = ctx
++    const directory = this.config.webAccessDirectory
++    if (directory !== undefined) {
++      this.webAccessListener = new WebAccess({
++        directory,
++        checkIntervalMs: this.config.webAccessCheckIntervalMs,
++        open: (host, port) => ctx.webServer.openListener(host, port),
++        warn: (message, error) => { ctx.logger.warn(message, error) },
++      })
++    }
+   }
+ 
+   /** Prepare durable Remote credentials before publishing anonymous routes. */
+@@ -148,7 +165,7 @@ export default class RemoteConnection extends TypertRemoteService {
+             return
+           }
+           this.requests.add(request)
+-          const root = ctx.webApp.getAdvertisedUrl()
++          const root = this.advertisedUrl()
+           const task = handleLogin({
+             root,
+             available: this.deployment().availability === 'available',
+@@ -184,7 +201,11 @@ export default class RemoteConnection extends TypertRemoteService {
+         for (const request of this.requests) request.destroy()
+         await Promise.allSettled([...this.pending])
+       }, 'remote-connection: active requests')
++      const { webAccessListener } = this
++      if (webAccessListener !== undefined) yield ctx.effect(() => () => webAccessListener.close(), 'remote-connection: browser access')
+     }.bind(this))
++    // Browsers can connect only after every login route above is registered.
++    await this.webAccessListener?.start()
+   }
+ 
+   private isStopped(): boolean {
+@@ -209,7 +230,7 @@ export default class RemoteConnection extends TypertRemoteService {
+       }
+       if ('rejection' in admission && admission.rejection !== 401) return new Response('authentication unavailable', { status: admission.rejection, headers })
+       const html = renderAuthenticationPage({
+-        tokenLoginEnabled: this.tokenLoginUrl(this.owner.webApp.getAdvertisedUrl()) !== undefined,
++        tokenLoginEnabled: this.tokenLoginUrl(this.advertisedUrl()) !== undefined,
+         pairingEnabled: true,
+       })
+       return new Response(request.method === 'HEAD' ? null : html, { status: qrLogin ? 200 : 401, headers })
+@@ -301,6 +322,37 @@ export default class RemoteConnection extends TypertRemoteService {
+     return this.pairing.decide(id, decision)
+   }
+ 
++  /**
++   * Read browser access on a Host that owns its listener address.
++   * @returns the saved choice and its outcome, or null where startup configuration decides the address.
++   */
++  @Remote
++  webAccess(): WebAccessStatus | null {
++    this.requireOwner()
++    return this.webAccessListener?.status() ?? null
++  }
++
++  /**
++   * Choose whether and where browsers can connect; the Host keeps the choice across launches.
++   * Turning access off or moving it disconnects browsers using the previous address.
++   * @param enabled - whether browsers may connect.
++   * @param address - one of the addresses reported by {@link webAccess}.
++   * @param port - fixed listen port.
++   * @returns the outcome once the listener has opened, closed, or failed.
++   */
++  @Remote
++  async setWebAccess(enabled: boolean, address: string, port: number): Promise<WebAccessStatus> {
++    this.requireOwner()
++    const status = await this.webAccessListener?.configure(enabled, address, port)
++    if (status === undefined) throw new RemoteError('remote-connection/web-access-invalid', 'Choose an address of this computer and a port from 1 to 65535.', {})
++    return status
++  }
++
++  /** The address browsers use: browser access while it is listening, otherwise the Web application's. */
++  private advertisedUrl(): string {
++    return this.webAccessListener?.url ?? this.owner.webApp.getAdvertisedUrl()
++  }
++
+   private requireOwner(): void {
+     if (this.ctx.invocation?.peer.principal.kind !== 'owner') {
+       throw new RemoteError('remote-connection/owner-required', 'Only an authenticated owner can authorize browser access.', {})
+@@ -319,7 +371,7 @@ export default class RemoteConnection extends TypertRemoteService {
+   }
+ 
+   private deployment(): Pick<RemoteConnectionStatus, 'url' | 'availability' | 'loginUrlAllowed'> {
+-    const url = this.ctx.webApp.getAdvertisedUrl()
++    const url = this.advertisedUrl()
+     const root = new URL(url)
+     const hostname = root.hostname
+     if (hostname.endsWith('.localhost') || hostname === '[::]' || hostname === '0.0.0.0') {
+diff --git a/packages/client/remote-connection/src/types.ts b/packages/client/remote-connection/src/types.ts
+index 413e247a..896f9502 100644
+--- a/packages/client/remote-connection/src/types.ts
++++ b/packages/client/remote-connection/src/types.ts
+@@ -36,6 +36,27 @@ export interface RemoteLoginTicket {
+   readonly lifetimeMs: number
+ }
+ 
++/** A local address browser access can listen on. */
++export interface WebAccessAddress {
++  readonly address: string
++  /** Operating system name of the network interface. */
++  readonly interface: string
++  readonly kind: 'vpn' | 'lan' | 'loopback'
++}
++
++/** The Desktop Host's browser access: the saved choice and what became of it. */
++export interface WebAccessStatus {
++  /** `waiting` means the chosen network is not connected; the Host starts listening once it is. */
++  readonly phase: 'off' | 'listening' | 'waiting' | 'port-in-use' | 'failed'
++  /** Current or chosen address; null before the first choice. */
++  readonly address: string | null
++  readonly port: number
++  /** Clean application URL while listening. */
++  readonly url: string | null
++  /** Addresses to choose from, preferred first. */
++  readonly addresses: readonly WebAccessAddress[]
++}
++
+ declare module '@deepseek-ai/dsh-typert-protocol' {
+   interface RemoteErrorDetailsMap {
+     'remote-connection/owner-required': Record<string, never>
+@@ -44,5 +65,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
+     /** The optional Token provider did not publish a login URL for this application. */
+     'remote-connection/token-unavailable': Record<string, never>
+     'remote-connection/url-too-long': Record<string, never>
++    /** The address is not one of this computer's, or the port is out of range. */
++    'remote-connection/web-access-invalid': Record<string, never>
+   }
+ }
+diff --git a/packages/client/remote-connection/src/web-access.ts b/packages/client/remote-connection/src/web-access.ts
+new file mode 100644
+index 00000000..90e435e9
+--- /dev/null
++++ b/packages/client/remote-connection/src/web-access.ts
+@@ -0,0 +1,223 @@
++/** The Desktop Host's optional listener for browsers on other devices, on one address the user chose. */
++import { randomUUID } from 'node:crypto'
++import { readFile, rename, rm, writeFile } from 'node:fs/promises'
++import { BlockList, isIPv4 } from 'node:net'
++import { networkInterfaces } from 'node:os'
++import { join } from 'node:path'
++import type { AdditionalListener } from '@deepseek-ai/dsh-host-webserver'
++import { z } from 'zod'
++import type { WebAccessAddress, WebAccessStatus } from './types.ts'
++
++/** Settings document inside the configured directory. */
++const FILE_NAME = 'web-access.json'
++/** Port offered before the user picks one; the same default as `dsh web`. */
++const DEFAULT_PORT = 3080
++const LOOPBACK = '127.0.0.1'
++
++/** Interfaces that only reach containers and virtual machines on this computer. */
++const VIRTUAL_INTERFACE = /^(?:docker|br-|veth|virbr|vmnet|vboxnet|lxc|lxd|podman|cni|flannel|cali)/u
++/** Interface names assigned by common mesh and tunnel VPNs. */
++const VPN_INTERFACE = /^(?:tailscale|wg|tun|tap|zt|wt|nebula|ham)/u
++
++/** Private and shared address space; other addresses can be reachable from the internet. */
++const PRIVATE = new BlockList()
++PRIVATE.addSubnet('10.0.0.0', 8)
++PRIVATE.addSubnet('172.16.0.0', 12)
++PRIVATE.addSubnet('192.168.0.0', 16)
++PRIVATE.addSubnet('100.64.0.0', 10)
++
++const settingsSchema = z.object({
++  version: z.literal(1),
++  enabled: z.boolean(),
++  /** The chosen address, with its interface and subnet so a changed lease can be followed. */
++  address: z.ipv4().nullable(),
++  interface: z.string(),
++  prefix: z.int().min(0).max(32),
++  port: z.int().min(1).max(65_535),
++})
++type Settings = z.infer<typeof settingsSchema>
++
++const INITIAL: Settings = { version: 1, enabled: false, address: null, interface: '', prefix: 32, port: DEFAULT_PORT }
++
++interface Candidate extends WebAccessAddress {
++  readonly prefix: number
++}
++
++/** Host operations {@link WebAccess} depends on. */
++export interface WebAccessOptions {
++  /** Directory holding the settings document. */
++  readonly directory: string
++  /** Bind one more listener for the application. */
++  readonly open: (host: string, port: number) => Promise<AdditionalListener>
++  /** Interval between checks for a connected, disconnected, or renumbered network. */
++  readonly checkIntervalMs: number
++  /** Diagnostic sink for failures that leave browser access off. */
++  readonly warn: (message: string, error: unknown) => void
++  /** Current network interfaces; defaults to the operating system's. */
++  readonly interfaces?: typeof networkInterfaces
++}
++
++const KIND_ORDER = { vpn: 0, lan: 1, loopback: 2 } as const
++
++/**
++ * List the IPv4 addresses browser access may use: VPNs first, then local networks, then this computer.
++ * An address that is neither private nor on a VPN interface is left out, because the listener is plain HTTP.
++ */
++function candidates(interfaces: ReturnType<typeof networkInterfaces>): Candidate[] {
++  const found: Candidate[] = [{ address: LOOPBACK, interface: 'lo', kind: 'loopback', prefix: 32 }]
++  for (const [name, infos] of Object.entries(interfaces)) {
++    if (VIRTUAL_INTERFACE.test(name)) continue
++    for (const info of infos ?? []) {
++      if (info.family !== 'IPv4' || info.internal) continue
++      const vpn = VPN_INTERFACE.test(name)
++      if (!vpn && !PRIVATE.check(info.address)) continue
++      const prefix = Number(info.cidr?.split('/')[1] ?? 32)
++      found.push({ address: info.address, interface: name, kind: vpn ? 'vpn' : 'lan', prefix })
++    }
++  }
++  return found.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind])
++}
++
++/**
++ * Find where the chosen network is now. A new address counts only on the same interface and subnet, so
++ * another VPN that reuses an interface name is never served.
++ */
++function locate(settings: Settings, available: readonly Candidate[]): string | undefined {
++  const { address } = settings
++  if (address === null) return undefined
++  if (available.some(candidate => candidate.address === address)) return address
++  const subnet = new BlockList()
++  subnet.addSubnet(address, settings.prefix)
++  return available.find(candidate => candidate.interface === settings.interface && subnet.check(candidate.address))?.address
++}
++
++function errorCode(error: unknown): string | undefined {
++  return error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined
++}
++
++/** Owns the saved choice and the listener that follows it. */
++export class WebAccess {
++  private settings: Settings = INITIAL
++  private listener: (AdditionalListener & { readonly address: string }) | undefined
++  private failure: 'port-in-use' | 'failed' | undefined
++  private tail: Promise<unknown> = Promise.resolve()
++  private timer: NodeJS.Timeout | undefined
++  private closed = false
++
++  /** @param options - storage, listener, and network access of the owning Host. */
++  constructor(private readonly options: WebAccessOptions) {}
++
++  private get path(): string { return join(this.options.directory, FILE_NAME) }
++
++  /** Clean URL browsers open, while the listener accepts connections. */
++  get url(): string | undefined {
++    return this.listener === undefined ? undefined : `http://${this.listener.address}:${String(this.listener.port)}/`
++  }
++
++  /**
++   * Load the saved choice and open its listener. An unreadable document leaves browser access off.
++   * @returns after the first attempt to listen; later network changes are followed until {@link close}.
++   */
++  async start(): Promise<void> {
++    try {
++      this.settings = settingsSchema.parse(JSON.parse(await readFile(this.path, 'utf8')))
++    } catch (error) {
++      if (errorCode(error) !== 'ENOENT') this.options.warn('Browser access is off because its settings could not be read', error)
++    }
++    await this.enqueue(() => this.reconcile())
++    this.schedule()
++  }
++
++  /** @returns the saved choice, its current outcome, and the addresses to choose from. */
++  status(): WebAccessStatus {
++    const { enabled, address, port } = this.settings
++    const phase = !enabled ? 'off' : this.listener !== undefined ? 'listening' : this.failure ?? 'waiting'
++    return {
++      phase, port, address: this.listener?.address ?? address, url: this.url ?? null,
++      addresses: this.available().map(({ address, interface: name, kind }) => ({ address, interface: name, kind })),
++    }
++  }
++
++  /**
++   * Save a choice and apply it.
++   * @param enabled - whether browsers may connect.
++   * @param address - an address from {@link status}.
++   * @param port - fixed listen port.
++   * @returns the outcome after the listener opened, closed, or failed; undefined when the choice is invalid.
++   */
++  configure(enabled: boolean, address: string, port: number): Promise<WebAccessStatus | undefined> {
++    return this.enqueue(async () => {
++      const network = this.available().find(candidate => candidate.address === address)
++        ?? (address === this.settings.address ? this.settings : undefined)
++      if (this.closed || !isIPv4(address) || network === undefined
++        || !Number.isInteger(port) || port < 1 || port > 65_535) return undefined
++      const next: Settings = { version: 1, enabled, address, interface: network.interface, prefix: network.prefix, port }
++      await this.save(next)
++      this.settings = next
++      await this.reconcile()
++      return this.status()
++    })
++  }
++
++  /** Stop following the network and close the listener with its connections. */
++  async close(): Promise<void> {
++    this.closed = true
++    clearTimeout(this.timer)
++    await this.enqueue(() => this.release())
++  }
++
++  private available(): Candidate[] {
++    return candidates((this.options.interfaces ?? networkInterfaces)())
++  }
++
++  private enqueue<T>(action: () => Promise<T>): Promise<T> {
++    const result = this.tail.then(action)
++    this.tail = result.catch(() => undefined)
++    return result
++  }
++
++  private schedule(): void {
++    if (this.closed) return
++    this.timer = setTimeout(() => {
++      void this.enqueue(() => this.reconcile()).finally(() => { this.schedule() })
++    }, this.options.checkIntervalMs)
++    this.timer.unref()
++  }
++
++  private async release(): Promise<void> {
++    const { listener } = this
++    this.listener = undefined
++    await listener?.close()
++  }
++
++  private async reconcile(): Promise<void> {
++    if (this.closed) return
++    const { enabled, port } = this.settings
++    const address = enabled ? locate(this.settings, this.available()) : undefined
++    if (this.listener !== undefined && this.listener.address === address && this.listener.port === port) return
++    await this.release()
++    const previous = this.failure
++    this.failure = undefined
++    if (address === undefined) return
++    try {
++      this.listener = { address, ...await this.options.open(address, port) }
++    } catch (error) {
++      const code = errorCode(error)
++      // The network can disconnect between listing and binding; the next check retries.
++      if (code === 'EADDRNOTAVAIL') return
++      this.failure = code === 'EADDRINUSE' ? 'port-in-use' : 'failed'
++      if (this.failure !== previous) this.options.warn(`Browser access could not listen on ${address}:${String(port)}`, error)
++    }
++  }
++
++  private async save(settings: Settings): Promise<void> {
++    const temporary = `${this.path}.${randomUUID()}.tmp`
++    try {
++      await writeFile(temporary, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 })
++      await rename(temporary, this.path)
++    } catch (error) {
++      await rm(temporary, { force: true })
++      throw error
++    }
++  }
++}
+diff --git a/packages/client/remote-connection/tests/apply.client.spec.ts b/packages/client/remote-connection/tests/apply.client.spec.ts
+index 0d800b78..c435681b 100644
+--- a/packages/client/remote-connection/tests/apply.client.spec.ts
++++ b/packages/client/remote-connection/tests/apply.client.spec.ts
+@@ -139,15 +139,32 @@ async function bench(call: ConnectionHandle['rpc']['call'], beforeMount?: (ctx:
+ }
+ 
+ describe('remote connection settings registration', () => {
+-  it('keeps the Remote mounted without registering settings or polling in Desktop', async () => {
++  it('turns on browser access from the Desktop window and then offers its login methods', async () => {
+     vi.stubGlobal('dshDesktop', { protocolVersion: 1 })
+     onTestFinished(() => { vi.unstubAllGlobals() })
+-    const call = vi.fn<ConnectionHandle['rpc']['call']>()
+-    const { ctx, slots } = await bench(call)
+-    expect(slots.entries('settings.section')).toHaveLength(0)
+-    expect(slots.entries('shell.overlay')).toHaveLength(0)
+-    expect(call).not.toHaveBeenCalled()
+-    expect(ctx.get('remote:remoteConnection')).toBeDefined()
++    const off = {
++      phase: 'off', address: null, port: 3080, url: null,
++      addresses: [{ address: '100.64.0.7', interface: 'tailscale0', kind: 'vpn' }, { address: '127.0.0.1', interface: 'lo', kind: 'loopback' }],
++    }
++    const listening = { ...off, phase: 'listening', address: '100.64.0.7', url: 'http://100.64.0.7:3080/' }
++    let access = off as typeof off | typeof listening
++    const call = vi.fn<ConnectionHandle['rpc']['call']>(async (_channel, endpoint) => {
++      if (endpoint === 'remoteConnection/setWebAccess') access = listening
++      if (endpoint === 'remoteConnection/loginUrl') return { ok: true, value: 'http://100.64.0.7:3080/?token=launch' }
++      if (endpoint === 'remoteConnection/setWebAccess' || endpoint === 'remoteConnection/webAccess') return { ok: true, value: access }
++      return { ok: true, value: { url: access.url ?? 'http://127.0.0.1:41000/', availability: access.url === null ? 'unreachable-host' : 'available', loginUrlAllowed: true, ticket: 'none', pollIntervalMs: 1000 } }
++    })
++    const { slots } = await bench(call)
++    render(slots.renderSlot('root', {}))
++    const toggle = await screen.findByRole('switch', { name: zh.webAccessTitle })
++    expect(toggle.getAttribute('aria-checked')).toBe('false')
++    expect(screen.queryByRole('button', { name: zh.generate })).toBeNull()
++    expect(screen.queryByText('http://127.0.0.1:41000/')).toBeNull()
++    fireEvent.click(toggle)
++    expect(await screen.findByText('http://100.64.0.7:3080/?token=launch')).toBeTruthy()
++    expect(screen.getByRole('button', { name: zh.generate })).toBeTruthy()
++    expect(call.mock.calls.find(([, endpoint]) => endpoint === 'remoteConnection/setWebAccess')?.[2])
++      .toMatchObject({ args: { enabled: true, address: '100.64.0.7', port: 3080 } })
+   })
+ 
+   it.each([true, false])('follows Device Hub directory access across plugin activation and disposal (list allowed: %s)', async (allowed) => {
+diff --git a/packages/client/remote-connection/tests/remote-fixture.ts b/packages/client/remote-connection/tests/remote-fixture.ts
+index 94cc7372..c7d1bfd6 100644
+--- a/packages/client/remote-connection/tests/remote-fixture.ts
++++ b/packages/client/remote-connection/tests/remote-fixture.ts
+@@ -10,6 +10,14 @@ function codec(create: () => z.ZodType): TypertRemoteCodecSpec {
+ const id = codec(() => z.string())
+ const decision = codec(() => z.enum(['allow', 'deny']))
+ const nullableId = codec(() => z.string().nullable())
++const webAccessStatus = (): z.ZodType => z.object({
++  phase: z.enum(['off', 'listening', 'waiting', 'port-in-use', 'failed']), address: z.string().nullable(), port: z.number(),
++  url: z.string().nullable(), addresses: z.array(z.object({ address: z.string(), interface: z.string(), kind: z.enum(['vpn', 'lan', 'loopback']) })),
++})
++const webAccessField = (name: string, create: () => z.ZodType) => {
++  const value = codec(create)
++  return { name, source: 'json' as const, codec: value, strictCodec: value }
++}
+ const invitationState = (): z.ZodType => z.enum(['pending', 'used', 'expired', 'cancelled', 'replaced', 'none'])
+ 
+ export default createTypertRemoteInfo({
+@@ -23,6 +31,15 @@ export default createTypertRemoteInfo({
+         loginUrlAllowed: z.boolean(), ticket: invitationState(), pollIntervalMs: z.number(),
+       })),
+     },
++    'remoteConnection/webAccess': {
++      service: 'remoteConnection', invocation: { kind: 'direct' }, parameters: [],
++      result: codec(() => webAccessStatus().nullable()),
++    },
++    'remoteConnection/setWebAccess': {
++      service: 'remoteConnection', invocation: { kind: 'direct' },
++      parameters: [webAccessField('enabled', () => z.boolean()), webAccessField('address', () => z.string()), webAccessField('port', () => z.number())],
++      result: codec(webAccessStatus),
++    },
+     'remoteConnection/create': {
+       service: 'remoteConnection', invocation: { kind: 'direct' }, parameters: [],
+       result: codec(() => z.object({ id: z.string(), url: z.string(), lifetimeMs: z.number() })),
+diff --git a/packages/client/remote-connection/tests/section.client.spec.tsx b/packages/client/remote-connection/tests/section.client.spec.tsx
+index 5593031d..386543eb 100644
+--- a/packages/client/remote-connection/tests/section.client.spec.tsx
++++ b/packages/client/remote-connection/tests/section.client.spec.tsx
+@@ -7,6 +7,7 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+ import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
+ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+ import { RemoteConnectionSection, type RemoteConnectionSectionProps } from '../src/client/RemoteConnectionSection.tsx'
++import type { WebAccessState } from '../src/client/web-access-controller.ts'
+ import type { RemoteConnectionState } from '../src/client/remote-connection-controller.ts'
+ import type { LoginLinkState } from '../src/client/login-link-controller.ts'
+ import type { RemoteLoginId } from '../src/types.ts'
+@@ -23,10 +24,18 @@ const ready: RemoteConnectionState = {
+ }
+ const ticket = { id: 'code-a' as RemoteLoginId, url: 'https://host.example/app/?login=qr#token=private', lifetimeMs: 120_000 }
+ 
+-function panel(overrides: Partial<RemoteConnectionState> = {}, language: 'en' | 'zh' = 'en', linkOverrides: Partial<LoginLinkState> = {}, pairingAvailable = false) {
++const browserPage: WebAccessState = { managed: false, status: null, saving: false, failed: false }
++
++function panel(
++  overrides: Partial<RemoteConnectionState> = {}, language: 'en' | 'zh' = 'en', linkOverrides: Partial<LoginLinkState> = {},
++  pairingAvailable = false, webAccessState = browserPage,
++) {
+   const state = createSnapshotStore({ ...ready, ...overrides })
+   const linkState = createSnapshotStore<LoginLinkState>({ pageOrigin, url: 'https://host.example/app/?token=private-login-token', phase: 'ready', copied: false, notice: null, sequence: 0, ...linkOverrides })
+-  const actions = { create: vi.fn(), cancel: vi.fn(), reload: vi.fn(), copyLink: vi.fn(), reloadLink: vi.fn(), dismissCopyNotice: vi.fn() }
++  const actions = {
++    create: vi.fn(), cancel: vi.fn(), reload: vi.fn(), copyLink: vi.fn(), reloadLink: vi.fn(), dismissCopyNotice: vi.fn(),
++    setWebAccess: vi.fn(),
++  }
+   const ctx = new Context()
+   onTestFinished(() => ctx.fiber.dispose())
+   const locale = new LocaleRuntime(ctx)
+@@ -39,12 +48,54 @@ function panel(overrides: Partial<RemoteConnectionState> = {}, language: 'en' |
+   const useResource = vi.fn(() => ({ status: 'live', value: { requests: [], pollIntervalMs: 1000 }, failure: undefined }))
+   const props = {
+     ...actions, t, useRemoteConnection: bindSnapshotSelector(state), useLoginLink: bindSnapshotSelector(linkState),
++    useWebAccess: bindSnapshotSelector(createSnapshotStore(webAccessState)),
+     useApproval: bindSnapshotSelector(approval.state), useResource, decide: vi.fn(), dismiss: vi.fn(),
+   } as RemoteConnectionSectionProps
+   render(<RemoteConnectionSection {...props} />)
+   return { ...actions, state, linkState, useResource }
+ }
+ 
++describe('Desktop browser access', () => {
++  const status: WebAccessState['status'] = {
++    phase: 'listening', address: '100.64.0.7', port: 3080, url: 'http://100.64.0.7:3080/',
++    addresses: [{ address: '100.64.0.7', interface: 'tailscale0', kind: 'vpn' }, { address: '192.168.1.5', interface: 'wlan0', kind: 'lan' }],
++  }
++  const managed = (overrides: Partial<NonNullable<typeof status>> = {}, rest: Partial<WebAccessState> = {}) =>
++    panel({}, 'en', {}, false, { managed: true, status: { ...status, ...overrides }, saving: false, failed: false, ...rest })
++
++  it('applies a new address and a valid port, and keeps an invalid port unsent', () => {
++    const { setWebAccess } = managed()
++    expect(screen.getByRole('region', { name: en.addressTitle })).toBeTruthy()
++    fireEvent.click(screen.getByRole('button', { name: en.webAccessAddress }))
++    fireEvent.click(screen.getByText('192.168.1.5 · Local network (wlan0)'))
++    expect(setWebAccess).toHaveBeenLastCalledWith(true, '192.168.1.5', 3080)
++    const port = screen.getByRole('textbox', { name: en.webAccessPort })
++    fireEvent.change(port, { target: { value: '80' } })
++    fireEvent.blur(port)
++    expect(screen.getByText(en.webAccessPortInvalid)).toBeTruthy()
++    expect(setWebAccess).toHaveBeenCalledOnce()
++    fireEvent.change(port, { target: { value: '8080' } })
++    fireEvent.keyDown(port, { key: 'Enter' })
++    expect(setWebAccess).toHaveBeenLastCalledWith(true, '100.64.0.7', 8080)
++  })
++
++  it.each([
++    ['waiting', 'Waiting for the network with 100.64.0.7. Browsers can connect once it is up.'],
++    ['port-in-use', 'Port 3080 is already in use. Choose another port, or close the app using it.'],
++    ['failed', 'Could not listen on 100.64.0.7:3080. Choose another address or port.'],
++  ] as const)('explains the %s outcome and offers no login method', (phase, message) => {
++    managed({ phase, url: null })
++    expect(screen.getByRole('switch', { name: en.webAccessTitle }).getAttribute('aria-checked')).toBe('true')
++    expect(screen.getByText(message)).toBeTruthy()
++    expect(screen.queryByRole('region', { name: en.addressTitle })).toBeNull()
++  })
++
++  it('reports a change that was not saved', () => {
++    managed({ phase: 'off', url: null }, { failed: true })
++    expect(screen.getByRole('alert').textContent).toBe(en.webAccessSaveFailed)
++  })
++})
++
+ describe('Remote connection section', () => {
+   const additionsCases: readonly { label: string; state: Partial<RemoteConnectionState> }[] = [
+     { label: 'ready', state: {} },
+diff --git a/packages/client/remote-connection/tests/web-access.host.spec.ts b/packages/client/remote-connection/tests/web-access.host.spec.ts
+new file mode 100644
+index 00000000..8f583847
+--- /dev/null
++++ b/packages/client/remote-connection/tests/web-access.host.spec.ts
+@@ -0,0 +1,201 @@
++/** Desktop browser access: which addresses it offers, how it follows the network, and what it admits. */
++import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
++import { request as httpRequest } from 'node:http'
++import { createServer, type AddressInfo } from 'node:net'
++import { tmpdir, type NetworkInterfaceInfo } from 'node:os'
++import { join } from 'node:path'
++import { Context } from '@deepseek-ai/cordis'
++import * as Connection from '@deepseek-ai/dsh-client-connection'
++import * as Token from '@deepseek-ai/dsh-host-authentication-token'
++import WebServer from '@deepseek-ai/dsh-host-webserver'
++import type { Principal, RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
++import { expect, it, onTestFinished, vi } from 'vitest'
++import { MemoryCredentials } from '../../../credentials/credentials/tests/memory.ts'
++import RemoteConnection from '../src/index.ts'
++import { WebAccess } from '../src/web-access.ts'
++
++declare module '@deepseek-ai/dsh-typert-protocol' {
++  interface PrincipalMap {
++    /** Non-owner calling browser access directly. */
++    'web-access-test-guest': { readonly kind: 'web-access-test-guest' }
++  }
++}
++
++type Interfaces = Record<string, NetworkInterfaceInfo[]>
++
++function ipv4(address: string, prefix = 24, internal = false): NetworkInterfaceInfo {
++  return { address, netmask: '', family: 'IPv4', mac: '', internal, cidr: `${address}/${String(prefix)}` }
++}
++
++async function directory(): Promise<string> {
++  const path = await mkdtemp(join(tmpdir(), 'dsh-web-access-'))
++  onTestFinished(() => rm(path, { recursive: true, force: true }))
++  return path
++}
++
++/** A port that was free a moment ago on every loopback address. */
++async function freePort(): Promise<number> {
++  const server = createServer()
++  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
++  const { port } = server.address() as AddressInfo
++  await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
++  return port
++}
++
++/** Status of one GET whose Host header names the dialed authority unless overridden. */
++function get(url: string, headers: Record<string, string> = {}): Promise<{ status: number; cookie: string | undefined }> {
++  return new Promise((resolve, reject) => {
++    httpRequest(url, { headers }, (response) => {
++      response.resume()
++      response.once('end', () => { resolve({ status: response.statusCode!, cookie: response.headers['set-cookie']?.[0]?.split(';', 1)[0] }) })
++    }).once('error', reject).end()
++  })
++}
++
++async function access(interfaces: Interfaces, path?: string) {
++  const ctx = new Context()
++  onTestFinished(() => ctx.fiber.dispose())
++  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
++  ctx.webServer.register({ kind: 'exact', path: '/', auth: 'anonymous', handler: (_request, response) => { response.end('app') } })
++  ctx.on('webserver/authorize', () => ({ kind: 'allow' }))
++  const warn = vi.fn()
++  const settings = path ?? await directory()
++  const service = new WebAccess({
++    directory: settings, checkIntervalMs: 20, warn, interfaces: () => interfaces,
++    open: (host, port) => ctx.webServer.openListener(host, port),
++  })
++  onTestFinished(() => service.close())
++  await service.start()
++  return { ctx, service, warn, directory: settings }
++}
++
++it('stays off until enabled and offers VPN addresses before local ones, without public or container networks', async () => {
++  const { ctx, service } = await access({
++    lo: [ipv4('127.0.0.1', 8, true)], docker0: [ipv4('172.17.0.1', 16)], eth0: [ipv4('203.0.113.7')],
++    wlan0: [ipv4('192.168.1.20')], tailscale0: [ipv4('100.101.102.103', 32)],
++  })
++  expect(service.status()).toEqual({
++    phase: 'off', address: null, port: 3080, url: null,
++    addresses: [
++      { address: '100.101.102.103', interface: 'tailscale0', kind: 'vpn' },
++      { address: '192.168.1.20', interface: 'wlan0', kind: 'lan' },
++      { address: '127.0.0.1', interface: 'lo', kind: 'loopback' },
++    ],
++  })
++  expect(ctx.webServer.additionalHosts).toEqual([])
++  expect(await service.configure(true, '203.0.113.7', 3080)).toBeUndefined()
++  expect(await service.configure(true, '192.168.1.20', 0)).toBeUndefined()
++  expect(service.status().phase).toBe('off')
++})
++
++it('serves the application on the chosen address and restores the choice on the next launch', async () => {
++  const interfaces = { wg0: [ipv4('127.0.0.2')] }
++  const port = await freePort()
++  const first = await access(interfaces)
++  const url = `http://127.0.0.2:${String(port)}/`
++  expect(await first.service.configure(true, '127.0.0.2', port)).toMatchObject({ phase: 'listening', address: '127.0.0.2', url })
++  expect((await get(url)).status).toBe(200)
++  await first.service.close()
++  await expect(get(url)).rejects.toThrow('ECONNREFUSED')
++  const second = await access(interfaces, first.directory)
++  expect(second.service.url).toBe(url)
++  expect((await get(url)).status).toBe(200)
++  expect((await second.service.configure(false, '127.0.0.2', port))?.phase).toBe('off')
++  await expect(get(url)).rejects.toThrow('ECONNREFUSED')
++})
++
++it('waits for a disconnected VPN, follows a new lease, and ignores another network on the same interface', async () => {
++  const interfaces: Interfaces = { tun0: [ipv4('127.0.0.2')] }
++  const port = await freePort()
++  const { service } = await access(interfaces)
++  await service.configure(true, '127.0.0.2', port)
++  interfaces.tun0 = []
++  await vi.waitFor(() => { expect(service.status().phase).toBe('waiting') })
++  interfaces.tun0 = [ipv4('127.0.9.2')]
++  await new Promise((resolve) => { setTimeout(resolve, 100) })
++  expect(service.status()).toMatchObject({ phase: 'waiting', address: '127.0.0.2', url: null })
++  interfaces.tun0 = [ipv4('127.0.0.3')]
++  await vi.waitFor(() => { expect(service.status()).toMatchObject({ phase: 'listening', address: '127.0.0.3' }) })
++  interfaces.tun0 = [ipv4('127.0.0.2')]
++  await vi.waitFor(() => { expect(service.url).toBe(`http://127.0.0.2:${String(port)}/`) })
++})
++
++it('reports a busy port once and starts when the port is released', async () => {
++  const { service, warn } = await access({ wg0: [ipv4('127.0.0.2')] })
++  const blocker = createServer()
++  await new Promise<void>((resolve) => { blocker.listen(0, '127.0.0.2', resolve) })
++  const { port } = blocker.address() as AddressInfo
++  expect((await service.configure(true, '127.0.0.2', port))?.phase).toBe('port-in-use')
++  await new Promise((resolve) => { setTimeout(resolve, 100) })
++  expect(warn).toHaveBeenCalledOnce()
++  await new Promise<void>((resolve) => { blocker.close(() => { resolve() }) })
++  await vi.waitFor(() => { expect(service.status().phase).toBe('listening') })
++})
++
++it('leaves access off when the saved document is damaged', async () => {
++  const path = await directory()
++  await writeFile(join(path, 'web-access.json'), '{"version":1,"enabled":true}')
++  const { service, warn } = await access({ wg0: [ipv4('127.0.0.2')] }, path)
++  expect(service.status().phase).toBe('off')
++  expect(warn).toHaveBeenCalledOnce()
++})
++
++async function host(webAccessDirectory?: string) {
++  const ctx = new Context()
++  onTestFinished(() => ctx.fiber.dispose())
++  await ctx.plugin(MemoryCredentials)
++  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
++  ctx.provide('webApp', { getAdvertisedUrl: () => ctx.webServer.getOrigin() + '/' })
++  await ctx.plugin(Connection, { trustedHosts: [] })
++  await ctx.plugin(Token, { cookieMaxAgeDays: 30 })
++  await ctx.plugin(RemoteConnection, RemoteConnection.Config(webAccessDirectory === undefined ? {} : { webAccessDirectory })).await()
++  const as = (principal: Principal): RemoteConnection => {
++    const peer = ctx.connection.createPeer({ principal })
++    const invocation: RemoteInvocation = {
++      request: { namespace: 'remoteConnection', method: 'webAccess', args: {} }, service: 'remoteConnection', peer, signal: peer.signal,
++      uplink: () => ({ [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true as const, value: undefined }) }) }),
++    }
++    return ctx.extend({ invocation }).remoteConnection
++  }
++  return { ctx, as, owner: as({ kind: 'owner' }) }
++}
++
++it('signs a browser in through the login link and trusts only the chosen address', async () => {
++  const path = await directory()
++  const { ctx, as, owner } = await host(path)
++  ctx.webServer.register({ kind: 'exact', path: '/private', handler: (_request, response) => { response.end('private') } })
++  const port = await freePort()
++  const status = await owner.setWebAccess(true, '127.0.0.1', port)
++  const url = `http://127.0.0.1:${String(port)}/`
++  expect(status).toMatchObject({ phase: 'listening', url })
++  expect(owner.webAccess()).toEqual(status)
++  expect(owner.status(null).url).toBe(url)
++  const link = owner.loginUrl()
++  expect(link.startsWith(`${url}?token=`)).toBe(true)
++  expect((await get(`${url}private`)).status).toBe(401)
++  const { cookie } = await get(link)
++  expect((await get(`${url}private`, { cookie: cookie! })).status).toBe(200)
++  expect((await get(`${url}private`, { cookie: cookie!, host: 'rebound.example' })).status).toBe(403)
++  expect(JSON.parse(await readFile(join(path, 'web-access.json'), 'utf8'))).toMatchObject({ enabled: true, address: '127.0.0.1', port })
++  await expect(owner.setWebAccess(true, '192.0.2.9', port)).rejects.toMatchObject({ code: 'remote-connection/web-access-invalid' })
++  expect(() => as({ kind: 'web-access-test-guest' }).webAccess()).toThrow('Only an authenticated owner')
++  await expect(as({ kind: 'web-access-test-guest' }).setWebAccess(false, '127.0.0.1', port)).rejects.toThrow('Only an authenticated owner')
++  await owner.setWebAccess(false, '127.0.0.1', port)
++  expect(owner.status(null).url).toBe(ctx.webServer.getOrigin() + '/')
++})
++
++it('trusts the address of an additional listener only while it is open', async () => {
++  const { ctx } = await host()
++  const admit = () => ctx.connection.admit({ headers: { host: '192.0.2.9:3080', origin: 'http://192.0.2.9:3080' } })
++  expect(admit()).toEqual({ rejection: 403 })
++  const hosts = vi.spyOn(ctx.webServer, 'additionalHosts', 'get').mockReturnValue(['192.0.2.9'])
++  expect(admit()).toEqual({ rejection: 401 })
++  hosts.mockRestore()
++  expect(admit()).toEqual({ rejection: 403 })
++})
++
++it('is unavailable where startup configuration owns the address', async () => {
++  const { owner } = await host()
++  expect(owner.webAccess()).toBeNull()
++  await expect(owner.setWebAccess(true, '127.0.0.1', 3080)).rejects.toMatchObject({ code: 'remote-connection/web-access-invalid' })
++})
+diff --git a/packages/host/directory-picker-auto/src/client/index.ts b/packages/host/directory-picker-auto/src/client/index.ts
+index 4557cd46..f76d852e 100644
+--- a/packages/host/directory-picker-auto/src/client/index.ts
++++ b/packages/host/directory-picker-auto/src/client/index.ts
+@@ -23,6 +23,8 @@ export const inject = ['slots', 'remoteAccess']
+ 
+ /** Read the backend kind from the page global the Host injected before serving the page. */
+ function advertisedKind(): string | undefined {
++  // The Desktop window opens its own chooser; browsers on the same Host browse instead.
++  if ('__DSH_DIRECTORY_PICKER__' in globalThis) return 'native'
+   const value = (globalThis as typeof globalThis & Record<string, unknown>)[DIRECTORY_PICKER_BACKEND_KEY]
+   if (typeof value !== 'object' || value === null || !('kind' in value)) return undefined
+   return typeof value.kind === 'string' ? value.kind : undefined
+diff --git a/packages/host/directory-picker-auto/src/index.ts b/packages/host/directory-picker-auto/src/index.ts
+index b99b9eb5..fcb6629f 100644
+--- a/packages/host/directory-picker-auto/src/index.ts
++++ b/packages/host/directory-picker-auto/src/index.ts
+@@ -30,6 +30,15 @@ export const name = 'directory-picker-auto'
+  */
+ export const inject = ['webServer', 'connection', 'loader']
+ 
++/** Composition override of the boot-time resolution. */
++export interface Config {
++  /**
++   * Mount the browse backend whatever the host facts say. Desktop sets it: its window opens the
++   * operating system's chooser itself, and browsers on other devices can join the running Host.
++   */
++  browse?: boolean
++}
++
+ /**
+  * Host backend package per resolved kind — fixed composition vocabulary, not a
+  * tunable. Exported because the reference is a runtime string the static
+@@ -49,9 +58,10 @@ export const BACKEND_PACKAGES: Record<DirectoryPickerBackendKind, string> = {
+  * Browser-side surface registration is not tied to this fiber: both surfaces
+  * are always registered Factory providers.
+  * @param ctx - cordis context carrying the injected services.
++ * @param config - composition override; omitted resolves from the host facts.
+  */
+-export async function apply(ctx: Context): Promise<void> {
+-  const backend = resolveDirectoryPickerBackend({
++export async function apply(ctx: Context, config?: Config): Promise<void> {
++  const backend = config?.browse === true ? 'browse' : resolveDirectoryPickerBackend({
+     bindHost: ctx.webServer.host,
+     allowsRemoteAuthorities: ctx.connection.allowsRemoteAuthorities,
+     platform: process.platform,
+diff --git a/packages/host/directory-picker-auto/tests/client-selection.client.spec.tsx b/packages/host/directory-picker-auto/tests/client-selection.client.spec.tsx
+index b820460c..a16145dc 100644
+--- a/packages/host/directory-picker-auto/tests/client-selection.client.spec.tsx
++++ b/packages/host/directory-picker-auto/tests/client-selection.client.spec.tsx
+@@ -73,6 +73,19 @@ describe('adaptive directory picker client half', () => {
+     expect(inject).toEqual(['slots', 'remoteAccess'])
+   })
+ 
++  it('uses the Desktop window chooser while the Host serves browsers the in-app dialog', async () => {
++    const pick = vi.fn(async (): Promise<string | null> => '/tmp/window')
++    vi.stubGlobal('__DSH_DIRECTORY_PICKER__', { pick })
++    const { runtime, pickDirectory, listDirectory } = await bench({ kind: 'browse' })
++    await declareHoles(runtime)
++    const props = owner()
++    runtime.renderSlot(HOLES[0], props)
++    await runtime.flush()
++    expect(props.onPicked).toHaveBeenCalledWith('/tmp/window')
++    expect(pickDirectory).not.toHaveBeenCalled()
++    expect(listDirectory).not.toHaveBeenCalled()
++  })
++
+   it('maps a browse advertisement to the in-app dialog through the unified Factory in all four holes', async () => {
+     const { runtime, pickDirectory, listDirectory } = await bench({ kind: 'browse' })
+     await declareHoles(runtime)
+diff --git a/packages/host/webserver/src/index.ts b/packages/host/webserver/src/index.ts
+index d676f1b9..90b4fc5c 100644
+--- a/packages/host/webserver/src/index.ts
++++ b/packages/host/webserver/src/index.ts
+@@ -242,6 +242,14 @@ function parseIpLiteral(host: string): ipaddr.IPv4 | ipaddr.IPv6 | undefined {
+   return parsed instanceof ipaddr.IPv6 && parsed.isIPv4MappedAddress() ? parsed.toIPv4Address() : parsed
+ }
+ 
++/** One more plain-HTTP listener serving the same routes; its opener owns closing it. */
++export interface AdditionalListener {
++  /** The listening port. */
++  readonly port: number
++  /** Stop listening and destroy every connection this listener accepted. */
++  close(): Promise<void>
++}
++
+ /** Rejection for a bind address that is no concrete IP literal. */
+ function notLiteralError(value: string): Error {
+   return new Error(`webserver: host ${JSON.stringify(value)} is not a concrete IPv4 or IPv6 address literal`)
+@@ -461,6 +469,8 @@ export class WebServer extends Service {
+   private fallback: WebFallback | undefined
+   private server!: Server
+   private listenedPort: number | undefined
++  /** Bind addresses of the open {@link openListener} listeners. */
++  private readonly openHosts: string[] = []
+   private readonly gzip: NodeMiddleware | undefined
+   private readonly tlsConfig: TlsConfig | undefined
+ 
+@@ -482,6 +492,11 @@ export class WebServer extends Service {
+     return this.config.host
+   }
+ 
++  /** Bind addresses of the open {@link openListener} listeners, beside {@link host}. */
++  get additionalHosts(): readonly string[] {
++    return this.openHosts
++  }
++
+   /**
+    * The protocol the listener speaks: `'https:'` when `tls` is configured. The
+    * value follows configuration, never a socket or a request header, so a
+@@ -506,6 +521,47 @@ export class WebServer extends Service {
+     return `${this.protocol}//${host}:${String(this.listenedPort)}`
+   }
+ 
++  /**
++   * Serve the same routes, admission policy, and upgrades on one more local address over plain HTTP.
++   * Requests arrive with their own client address and Host header. The caller closes the listener
++   * before this service stops.
++   * @param host - concrete IPv4 or IPv6 literal of a local interface; wildcard addresses are rejected.
++   * @param port - listen port; zero requests an OS-assigned port.
++   * @returns the open listener.
++   * @throws when the address is a wildcard or no IP literal, this service serves HTTPS, or the bind fails.
++   */
++  async openListener(host: string, port: number): Promise<AdditionalListener> {
++    if (parseIpLiteral(host) === undefined) throw notLiteralError(host)
++    if (isWildcardHost(host)) throw new Error(`webserver: an additional listener cannot bind the wildcard address ${JSON.stringify(host)}`)
++    // Session cookies follow the configured protocol, so an HTTP listener beside HTTPS could not sign anyone in.
++    if (this.tlsConfig !== undefined) throw new Error('webserver: an additional listener requires a plain HTTP server')
++    const listener = createServer((req, res) => { this.server.emit('request', req, res) })
++    listener.on('upgrade', (req, socket, head) => { this.server.emit('upgrade', req, socket, head) })
++    const connections = new Set<Duplex>()
++    listener.on('connection', (socket) => {
++      connections.add(socket)
++      socket.once('close', () => { connections.delete(socket) })
++    })
++    await new Promise<void>((resolve, reject) => {
++      listener.once('error', reject)
++      listener.listen(port, host, () => {
++        listener.off('error', reject)
++        listener.on('error', (error) => { this.ctx.logger.error(error) })
++        resolve()
++      })
++    })
++    this.openHosts.push(host)
++    let closing: Promise<void> | undefined
++    return {
++      port: (listener.address() as AddressInfo).port,
++      close: () => closing ??= new Promise<void>((resolve) => {
++        this.openHosts.splice(this.openHosts.indexOf(host), 1)
++        listener.close(() => { resolve() })
++        for (const socket of connections) socket.destroy()
++      }),
++    }
++  }
++
+   /**
+    * Register a named route. Duplicate (kind, path) throws — route patterns are
+    * a composition-level contract, so a collision is a misconfiguration.
+diff --git a/packages/host/webserver/tests/webserver.spec.ts b/packages/host/webserver/tests/webserver.spec.ts
+index 0ebf4abe..9a9fd0c9 100644
+--- a/packages/host/webserver/tests/webserver.spec.ts
++++ b/packages/host/webserver/tests/webserver.spec.ts
+@@ -1352,3 +1352,35 @@ describe('real Loader composition', () => {
+     await expect(fiber?.await()).rejects.toThrow('EADDRINUSE')
+   })
+ })
++
++describe('additional listener', () => {
++  it('serves the same routes and upgrades on another address, and closing it leaves the first listener open', async () => {
++    const context = await loadComposition()
++    const { webServer } = context
++    context.on('webserver/authorize', () => ({ kind: 'allow' }))
++    webServer.register({ kind: 'exact', path: '/who', auth: 'anonymous', handler: (req, res) => { res.end(`${req.headers.host ?? ''} ${req.socket.localAddress ?? ''}`) } })
++    webServer.registerUpgrade({ path: '/socket', auth: 'anonymous', handler: (_req, socket) => { socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: test\r\n\r\n') } })
++    const listener = await webServer.openListener('127.0.0.1', 0)
++    expect(listener.port).not.toBe(webServer.port)
++    expect(webServer.additionalHosts).toEqual(['127.0.0.1'])
++    const url = `http://127.0.0.1:${String(listener.port)}`
++    expect(await (await fetch(`${url}/who`)).text()).toBe(`127.0.0.1:${String(listener.port)} 127.0.0.1`)
++    const socket = await upgrade(listener.port, '/socket')
++    const closed = once(socket, 'close')
++    await Promise.all([listener.close(), closed])
++    expect(webServer.additionalHosts).toEqual([])
++    await expect(fetch(`${url}/who`)).rejects.toThrow()
++    expect((await fetch(`http://127.0.0.1:${String(webServer.port)}/who`)).status).toBe(200)
++  })
++
++  it('rejects wildcard, non-literal, and busy addresses, and an HTTPS server', async () => {
++    const { webServer } = await loadComposition()
++    await expect(webServer.openListener('0.0.0.0', 0)).rejects.toThrow('wildcard')
++    await expect(webServer.openListener('localhost', 0)).rejects.toThrow('not a concrete')
++    await expect(webServer.openListener('127.0.0.1', boundPort(webServer.port))).rejects.toMatchObject({ code: 'EADDRINUSE' })
++    expect(webServer.additionalHosts).toEqual([])
++    const secure = await tlsFixture()
++    const https = await loadComposition(0, false, '127.0.0.1', { certFile: secure.certFile, keyFile: secure.keyFile })
++    await expect(https.webServer.openListener('127.0.0.1', 0)).rejects.toThrow('plain HTTP')
++  })
++})

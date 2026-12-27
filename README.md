@@ -12,7 +12,7 @@ Upstream ships the Desktop app only for macOS and Windows (`apps/desktop/packagi
 npx @deepseek-ai/dsh web     # Node 24.9+, opens http://127.0.0.1:3080
 ```
 
-This port is for people who want the native Desktop window, tray and bundled runtime.
+This port is for people who want the native Desktop window, tray and bundled runtime. The app can also [serve the same chats to a browser](#use-it-from-a-browser).
 
 ## Upstream version
 
@@ -34,6 +34,18 @@ Download the newest package from this repo's [Releases](../../releases/latest) p
 | Fedora / RHEL | rpm | `sudo dnf install ./deepseek-harness-*.rpm` |
 
 The app keeps its data in `~/.dsh/profiles/desktop`, the same layout as on macOS and Windows.
+
+## Use it from a browser
+
+While the Desktop app is running, it can also serve its web interface, so a phone or another computer works in the same chats. A message sent in the browser appears in the Desktop window as it happens, and the other way round.
+
+1. Open **Settings → Remote connection** in the app and turn on **Open in a browser**. It is off until you do, and the choice is kept across launches.
+2. Pick the address to serve. VPN addresses (WireGuard, Tailscale and similar) are listed first, then your local network. The port is 3080 unless you change it.
+3. On the other device, open the link shown there, or press **Create QR code** and scan it. That browser stays signed in for 30 days, so afterwards `http://<address>:3080/` is enough.
+
+If the VPN is not up yet, the app waits for its address and starts serving once it appears. The window's close button leaves the app running in the tray (or minimized), so browsers stay connected; quitting the app stops it.
+
+Anyone who signs in can control this computer through the harness, and the connection is plain HTTP. Use it over a VPN, or on a network you trust. The app never listens on all interfaces and does not offer public addresses.
 
 ## Automatic updates
 
@@ -67,7 +79,7 @@ Set `DSH_DESKTOP_LINUX_MAINTAINER="Name <email>"` to change the deb/rpm maintain
 
 ## What the patches change
 
-All changes are scoped to the Linux build. 0001–0020 keep the app 1:1 with the official one; 0021 is the one deliberate addition.
+All changes are scoped to the Linux build. 0001–0020 keep the app 1:1 with the official one; 0021 and 0023 are the deliberate additions.
 
 | Patch | What it does |
 |---|---|
@@ -82,6 +94,7 @@ All changes are scoped to the Linux build. 0001–0020 keep the app 1:1 with the
 | 0012 | Read the build commit from the environment when building from a release archive |
 | 0020 | Turn on upstream's electron-updater for Linux when an https feed is configured (AppImage in place, deb/rpm through pkexec) |
 | 0021 | Add a **Don't ask again** checkbox to the welcome screen's API-key page, so **Set up later** can skip the sign-in prompt on every launch. Saving a key clears it. Signing out still shows the welcome screen. |
+| 0023 | Add **Open in a browser** under Settings → Remote connection. The app's own Host opens a second listener on one chosen address, so the window and browsers share the same live chats. Browsers sign in with upstream's token, QR code or pairing. |
 
 Numbers 0014, 0015, 0018 and 0019 are intentionally unused. 0022 (a Linux wire name for the update feed) was retired at 0.3.0-rc.1, where upstream added the same thing. 0013 (system tray) and 0016 (in-page caption menubar) were retired at 0.4.0-alpha.1, where upstream added its own Linux tray and window caption.
 
