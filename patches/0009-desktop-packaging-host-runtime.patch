@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/dev.ts b/apps/desktop/scripts/dev.ts
-index 8d51830d..cf734ff4 100644
+index 97f38637..859bb828 100644
 --- a/apps/desktop/scripts/dev.ts
 +++ b/apps/desktop/scripts/dev.ts
 @@ -8,6 +8,7 @@ import { parseArgs } from 'node:util'
@@ -9,33 +9,33 @@ index 8d51830d..cf734ff4 100644
 +import { desktopNodeRuntime } from '../src/node-environment.ts'
  import { prepareDevelopmentProject } from './development-project.ts'
  import { prepareDevelopmentApp } from './development-app.ts'
- import { prepareDevelopmentState } from './development-state.ts'
-@@ -119,12 +120,17 @@ async function main(): Promise<void> {
+ import { prepareDevelopmentElectron } from './development-electron.ts'
+@@ -127,11 +128,17 @@ async function main(): Promise<void> {
+   const electron: unknown = createRequire(import.meta.url)('electron')
+   if (typeof electron !== 'string') throw new Error('desktop development: electron executable is unavailable')
+   // Under Rosetta, x64 Node can launch an arm64 Electron.
+-  const [nodeVersion, arch, extra] = execFileSync(electron, ['-p', 'process.versions.node + " " + process.arch'],
++  const [electronNodeVersion, arch, extra] = execFileSync(electron, ['-p', 'process.versions.node + " " + process.arch'],
+     { encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).trim().split(' ')
+-  if (!nodeVersion || !arch || extra !== undefined) {
++  if (!electronNodeVersion || !arch || extra !== undefined) {
+     throw new Error(`desktop development: cannot determine the Node version and architecture of ${electron}`)
    }
-   const version = packageVersion(join(APP_ROOT, 'package.json'), 'desktop package')
-   const pnpmVersion = packageVersion(join(APP_ROOT, 'node_modules', 'pnpm', 'package.json'), 'pnpm package')
 +  await preparePrimaryRuntime()
 +  // The development project declares the Node version its Host runs under: the primary runtime's
 +  // standalone Node where it hosts the payload, and Electron's Node mode everywhere else.
-+  const hostRuntime = desktopNodeRuntime(process.platform,
-+    createRequire(import.meta.url)('electron') as string, developmentRuntimeDirectory())
++  const hostRuntime = desktopNodeRuntime(process.platform, electron, developmentRuntimeDirectory())
++  const nodeVersion = hostRuntime.electron ? electronNodeVersion
++    : execFileSync(hostRuntime.executable, ['-p', 'process.versions.node'], { encoding: 'utf8' }).trim()
    const release: DesktopRelease = {
      schemaVersion: 1,
      version,
-     hostProtocolVersion: DESKTOP_HOST_PROTOCOL_VERSION,
--    nodeVersion: execFileSync(createRequire(import.meta.url)('electron') as string, ['-p', 'process.versions.node'],
--      { encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).trim(),
-+    nodeVersion: execFileSync(hostRuntime.executable, ['-p', 'process.versions.node'],
-+      { encoding: 'utf8', env: hostRuntime.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env }).trim(),
-     pnpmVersion,
-   }
-   prepareDevelopmentProject({
-@@ -135,7 +141,6 @@ async function main(): Promise<void> {
+@@ -147,7 +154,6 @@ async function main(): Promise<void> {
      release,
      target: resolveDesktopBuildTarget(),
    })
 -  await preparePrimaryRuntime()
-   await launchElectron()
+   await launchElectron(electron, arch)
  }
  
 diff --git a/apps/desktop/scripts/sign-primary-runtime.ts b/apps/desktop/scripts/sign-primary-runtime.ts
@@ -278,7 +278,7 @@ index f0d91a3a..04af8825 100644
    expect(smokeDesktopRuntime).toHaveBeenCalledWith(root, electron, descriptor, expect.any(Object), resources)
    const environment = vi.mocked(smokeDesktopRuntime).mock.calls[0]![3]
 diff --git a/apps/desktop/tests/smoke-runtime.spec.ts b/apps/desktop/tests/smoke-runtime.spec.ts
-index dc318c44..61bdb9bf 100644
+index c3b02a44..16cda8d3 100644
 --- a/apps/desktop/tests/smoke-runtime.spec.ts
 +++ b/apps/desktop/tests/smoke-runtime.spec.ts
 @@ -104,7 +104,7 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as

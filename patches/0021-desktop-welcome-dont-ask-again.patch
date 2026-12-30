@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/renderer/welcome.css b/apps/desktop/renderer/welcome.css
-index c3f67b73..7c8b246c 100644
+index 0fde7f15..ba7cc330 100644
 --- a/apps/desktop/renderer/welcome.css
 +++ b/apps/desktop/renderer/welcome.css
 @@ -348,3 +348,37 @@ body {
@@ -142,10 +142,10 @@ index 30842bf9..fd6e7da4 100644
    welcomeSessionExpired: 'Você saiu da sua conta, faça login novamente.',
    welcomeCredentialsReset: 'As credenciais foram redefinidas. Faça login ou adicione uma chave API para continuar.',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 7544e828..dc1230f9 100644
+index 70eedae5..f25c6399 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -52,6 +52,7 @@ import { OperationJournal } from './operation-journal.ts'
+@@ -53,6 +53,7 @@ import { OperationJournal } from './operation-journal.ts'
  import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
  import { openWelcomeWindow } from './welcome-window.ts'
  import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
@@ -153,7 +153,7 @@ index 7544e828..dc1230f9 100644
  import { connectDesktopWelcome, type DesktopWelcomeBackend } from './welcome-backend.ts'
  import { DesktopUpdateJournal } from './update-journal.ts'
  import { DesktopUpdatePreparationError } from './update-error.ts'
-@@ -1625,6 +1626,7 @@ async function main(): Promise<void> {
+@@ -1630,6 +1631,7 @@ async function main(): Promise<void> {
      }
    }
    let openingWelcome: Promise<void> | undefined
@@ -161,7 +161,7 @@ index 7544e828..dc1230f9 100644
    const showWelcome = (): Promise<void> => {
      if (quitting) return Promise.resolve()
      if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) {
-@@ -1661,10 +1663,15 @@ async function main(): Promise<void> {
+@@ -1666,10 +1668,15 @@ async function main(): Promise<void> {
            if (backend.host === undefined || welcomeBackend === undefined) return { ok: false }
            const saved = await welcomeBackend.save(apiKey)
            if (!saved.ok) return saved
@@ -178,7 +178,7 @@ index 7544e828..dc1230f9 100644
        })
        const window = welcomeWindow
        if (process.platform === 'linux') bindLinuxClose(window, () => enteredWorkspace)
-@@ -1696,7 +1703,9 @@ async function main(): Promise<void> {
+@@ -1701,7 +1708,9 @@ async function main(): Promise<void> {
      writeDesktopLocaleCache(app.getPath('userData'), locale.id)
      windowsLanguage = locale.id
      refreshApplicationMenu()

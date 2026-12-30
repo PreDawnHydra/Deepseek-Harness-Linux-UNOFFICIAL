@@ -1,5 +1,5 @@
 diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
-index 799d1fb2..8f42759c 100644
+index 1d76146e..d4e23bcf 100644
 --- a/packages/bundle/web-app/cordis.patch.yml
 +++ b/packages/bundle/web-app/cordis.patch.yml
 @@ -119,10 +119,13 @@
@@ -18,7 +18,7 @@ index 799d1fb2..8f42759c 100644
  
      # Read-only projection of current Loader entries for trusted client RPCs.
      - id: plugin-inventory
-@@ -274,8 +277,12 @@
+@@ -282,8 +285,12 @@
          # The listener's bind IP is accepted separately from this list.
          trustedHosts: !!js ctx.webStartup.trustedHosts
  
@@ -31,7 +31,7 @@ index 799d1fb2..8f42759c 100644
  
      # Raw Blob and ReadableStream uploads run independently of Connection's
      # RPC and generation service.
-@@ -400,8 +407,12 @@
+@@ -408,8 +415,12 @@
      - id: ui-device-info
        name: '@deepseek-ai/dsh-client-ui-device-info'
  
@@ -625,7 +625,7 @@ index 00000000..748ba098
 +  }
 +}
 diff --git a/packages/client/remote-connection/src/index.ts b/packages/client/remote-connection/src/index.ts
-index 1b5d3059..d2f7d849 100644
+index 57f8d0fe..939a7208 100644
 --- a/packages/client/remote-connection/src/index.ts
 +++ b/packages/client/remote-connection/src/index.ts
 @@ -20,7 +20,8 @@ import { renderAuthenticationPage } from './login-page.ts'
@@ -691,7 +691,7 @@ index 1b5d3059..d2f7d849 100644
    }
  
    /** Prepare durable Remote credentials before publishing anonymous routes. */
-@@ -148,7 +165,7 @@ export default class RemoteConnection extends TypertRemoteService {
+@@ -146,7 +163,7 @@ export default class RemoteConnection extends TypertRemoteService {
              return
            }
            this.requests.add(request)
@@ -700,7 +700,7 @@ index 1b5d3059..d2f7d849 100644
            const task = handleLogin({
              root,
              available: this.deployment().availability === 'available',
-@@ -184,7 +201,11 @@ export default class RemoteConnection extends TypertRemoteService {
+@@ -182,7 +199,11 @@ export default class RemoteConnection extends TypertRemoteService {
          for (const request of this.requests) request.destroy()
          await Promise.allSettled([...this.pending])
        }, 'remote-connection: active requests')
@@ -712,7 +712,7 @@ index 1b5d3059..d2f7d849 100644
    }
  
    private isStopped(): boolean {
-@@ -209,7 +230,7 @@ export default class RemoteConnection extends TypertRemoteService {
+@@ -207,7 +228,7 @@ export default class RemoteConnection extends TypertRemoteService {
        }
        if ('rejection' in admission && admission.rejection !== 401) return new Response('authentication unavailable', { status: admission.rejection, headers })
        const html = renderAuthenticationPage({
@@ -721,7 +721,7 @@ index 1b5d3059..d2f7d849 100644
          pairingEnabled: true,
        })
        return new Response(request.method === 'HEAD' ? null : html, { status: qrLogin ? 200 : 401, headers })
-@@ -301,6 +322,37 @@ export default class RemoteConnection extends TypertRemoteService {
+@@ -299,6 +320,37 @@ export default class RemoteConnection extends TypertRemoteService {
      return this.pairing.decide(id, decision)
    }
  
@@ -759,7 +759,7 @@ index 1b5d3059..d2f7d849 100644
    private requireOwner(): void {
      if (this.ctx.invocation?.peer.principal.kind !== 'owner') {
        throw new RemoteError('remote-connection/owner-required', 'Only an authenticated owner can authorize browser access.', {})
-@@ -319,7 +371,7 @@ export default class RemoteConnection extends TypertRemoteService {
+@@ -317,7 +369,7 @@ export default class RemoteConnection extends TypertRemoteService {
    }
  
    private deployment(): Pick<RemoteConnectionStatus, 'url' | 'availability' | 'loginUrlAllowed'> {
@@ -1038,7 +1038,7 @@ index 00000000..90e435e9
 +  }
 +}
 diff --git a/packages/client/remote-connection/tests/apply.client.spec.ts b/packages/client/remote-connection/tests/apply.client.spec.ts
-index 0d800b78..c435681b 100644
+index 12212e59..6d0977d8 100644
 --- a/packages/client/remote-connection/tests/apply.client.spec.ts
 +++ b/packages/client/remote-connection/tests/apply.client.spec.ts
 @@ -139,15 +139,32 @@ async function bench(call: ConnectionHandle['rpc']['call'], beforeMount?: (ctx:
@@ -1206,7 +1206,7 @@ index 5593031d..386543eb 100644
      { label: 'ready', state: {} },
 diff --git a/packages/client/remote-connection/tests/web-access.host.spec.ts b/packages/client/remote-connection/tests/web-access.host.spec.ts
 new file mode 100644
-index 00000000..8f583847
+index 00000000..23b54953
 --- /dev/null
 +++ b/packages/client/remote-connection/tests/web-access.host.spec.ts
 @@ -0,0 +1,201 @@
@@ -1267,7 +1267,7 @@ index 00000000..8f583847
 +async function access(interfaces: Interfaces, path?: string) {
 +  const ctx = new Context()
 +  onTestFinished(() => ctx.fiber.dispose())
-+  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
++  await ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
 +  ctx.webServer.register({ kind: 'exact', path: '/', auth: 'anonymous', handler: (_request, response) => { response.end('app') } })
 +  ctx.on('webserver/authorize', () => ({ kind: 'allow' }))
 +  const warn = vi.fn()
@@ -1355,12 +1355,12 @@ index 00000000..8f583847
 +async function host(webAccessDirectory?: string) {
 +  const ctx = new Context()
 +  onTestFinished(() => ctx.fiber.dispose())
-+  await ctx.plugin(MemoryCredentials)
-+  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
++  await ctx.use(MemoryCredentials)
++  await ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
 +  ctx.provide('webApp', { getAdvertisedUrl: () => ctx.webServer.getOrigin() + '/' })
-+  await ctx.plugin(Connection, { trustedHosts: [] })
-+  await ctx.plugin(Token, { cookieMaxAgeDays: 30 })
-+  await ctx.plugin(RemoteConnection, RemoteConnection.Config(webAccessDirectory === undefined ? {} : { webAccessDirectory })).await()
++  await ctx.use(Connection, { trustedHosts: [] })
++  await ctx.use(Token, { cookieMaxAgeDays: 30 })
++  await ctx.use(RemoteConnection, RemoteConnection.Config(webAccessDirectory === undefined ? {} : { webAccessDirectory })).await()
 +  const as = (principal: Principal): RemoteConnection => {
 +    const peer = ctx.connection.createPeer({ principal })
 +    const invocation: RemoteInvocation = {
@@ -1458,7 +1458,7 @@ index b99b9eb5..fcb6629f 100644
      allowsRemoteAuthorities: ctx.connection.allowsRemoteAuthorities,
      platform: process.platform,
 diff --git a/packages/host/directory-picker-auto/tests/client-selection.client.spec.tsx b/packages/host/directory-picker-auto/tests/client-selection.client.spec.tsx
-index b820460c..a16145dc 100644
+index dede12ca..09d49344 100644
 --- a/packages/host/directory-picker-auto/tests/client-selection.client.spec.tsx
 +++ b/packages/host/directory-picker-auto/tests/client-selection.client.spec.tsx
 @@ -73,6 +73,19 @@ describe('adaptive directory picker client half', () => {
@@ -1570,7 +1570,7 @@ index d676f1b9..90b4fc5c 100644
     * Register a named route. Duplicate (kind, path) throws — route patterns are
     * a composition-level contract, so a collision is a misconfiguration.
 diff --git a/packages/host/webserver/tests/webserver.spec.ts b/packages/host/webserver/tests/webserver.spec.ts
-index 0ebf4abe..9a9fd0c9 100644
+index 476c56ac..96e4a9db 100644
 --- a/packages/host/webserver/tests/webserver.spec.ts
 +++ b/packages/host/webserver/tests/webserver.spec.ts
 @@ -1352,3 +1352,35 @@ describe('real Loader composition', () => {

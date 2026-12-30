@@ -18,8 +18,8 @@ This port is for people who want the native Desktop window, tray and bundled run
 
 | | |
 |---|---|
-| Upstream tag | `dsh-v0.4.0-rc.1` |
-| Upstream commit | `a27af8b2726eccfcbdbffc1c79b5100248bb81bc` |
+| Upstream tag | `dsh-v0.4.1-alpha.1` |
+| Upstream commit | `c66d0951286d8351e85186dc50d660ae2703ba4c` |
 
 The pin lives in [`upstream.env`](upstream.env).
 
