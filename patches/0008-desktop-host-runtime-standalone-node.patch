@@ -1,5 +1,5 @@
 diff --git a/apps/cli/tests/desktop-host.e2e.ts b/apps/cli/tests/desktop-host.e2e.ts
-index ae89e8c7..6a7e9dc7 100644
+index 38235144..8bf0405a 100644
 --- a/apps/cli/tests/desktop-host.e2e.ts
 +++ b/apps/cli/tests/desktop-host.e2e.ts
 @@ -110,7 +110,10 @@ it.each([
@@ -56,7 +56,7 @@ index 10757b7a..a5be6002 100644
 +  await runDesktopCli(supportDir)
  }
 diff --git a/apps/desktop-host/src/index.ts b/apps/desktop-host/src/index.ts
-index e38d10c8..ba62a9ae 100644
+index b7ca54cd..431c5be7 100644
 --- a/apps/desktop-host/src/index.ts
 +++ b/apps/desktop-host/src/index.ts
 @@ -66,7 +66,12 @@ async function main(): Promise<void> {
@@ -146,10 +146,10 @@ index 784c2556..f22f43db 100644
      })
      this.child = child
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 5d5d267f..12d41d24 100644
+index cf813b0b..eb4b3e14 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -68,6 +68,7 @@ import { readDesktopSettings } from './settings.ts'
+@@ -69,6 +69,7 @@ import { readDesktopSettings } from './settings.ts'
  import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.ts'
  import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
  import { readDesktopRuntime } from './runtime-tree.ts'
@@ -157,7 +157,7 @@ index 5d5d267f..12d41d24 100644
  import { DesktopBrowserGuests } from './browser-guests.ts'
  import { installDesktopShortcuts } from './keyboard.ts'
  import { DesktopUpdateOverlays } from './update-overlay.ts'
-@@ -228,14 +229,15 @@ protocol.registerSchemesAsPrivileged([{
+@@ -229,14 +230,15 @@ protocol.registerSchemesAsPrivileged([{
  interface RuntimeResources {
    readonly frameReceiverPath: string
    readonly nodeBin: string
@@ -175,7 +175,7 @@ index 5d5d267f..12d41d24 100644
    const nodeBin = development ? join(app.getAppPath(), 'scripts', 'node-bin') : join(process.resourcesPath, 'runtime', 'bin')
    const pnpm = (development ? process.env.DSH_DESKTOP_PNPM_ENTRY : undefined)
      ?? (development ? join(app.getAppPath(), 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
-@@ -244,7 +246,7 @@ function runtimeResources(): RuntimeResources {
+@@ -245,7 +247,7 @@ function runtimeResources(): RuntimeResources {
      ?? (development ? join(app.getAppPath(), '.desktop-build', 'development', 'project') : join(app.getAppPath(), 'dsh'))
    const nativeRoot = development ? app.getAppPath() : join(process.resourcesPath, 'app.asar.unpacked')
    const frameReceiverPath = join(nativeRoot, 'lib', 'native', `${process.platform}-${process.arch}`, 'frame-forwarding.node')
@@ -184,7 +184,7 @@ index 5d5d267f..12d41d24 100644
  }
  
  function developmentPrimaryRuntime(): string {
-@@ -586,7 +588,8 @@ async function main(): Promise<void> {
+@@ -587,7 +589,8 @@ async function main(): Promise<void> {
      () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
      owner => isMandatory() || updateOverlays.input(owner).blocked)
    const backend = new DesktopBackendController((onFailure) => {
@@ -192,8 +192,8 @@ index 5d5d267f..12d41d24 100644
 +    const host = new DesktopHostProcess(
 +      desktopNodeRuntime(process.platform, resources.electron, primaryRuntime), resources.dsh, activeProject, {
        inspectPort: developmentHostInspectPort(development),
-       environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },
-       primaryRuntime,
+       environment: {
+         ...hostEnvironment,
 diff --git a/apps/desktop/src/node-environment.ts b/apps/desktop/src/node-environment.ts
 index 680b4395..63144b4b 100644
 --- a/apps/desktop/src/node-environment.ts
@@ -361,7 +361,7 @@ index a4cde90a..904bbaa4 100644
    await expect(host.start()).rejects.toThrow('invalid IPC event')
    expect(changed.mock.calls).toEqual([[null]])
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 9834dd9c..70a602b0 100644
+index 3186fa6a..1a98ea03 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -558,7 +558,10 @@ describe('desktop main startup', () => {
@@ -385,7 +385,7 @@ index 9834dd9c..70a602b0 100644
        runtime: join(harness.app.getAppPath(), 'dsh'),
        options: {
          primaryRuntime: join('desktop-test-resources', 'runtime', 'primary-runtime'),
-@@ -3451,7 +3454,7 @@ describe('desktop main startup', () => {
+@@ -3453,7 +3456,7 @@ describe('desktop main startup', () => {
      await harness.hostStarted.promise
      const project = join(harness.app.getAppPath(), '.desktop-build', 'development', 'project')
      expect(harness.hosts[0]).toMatchObject({
