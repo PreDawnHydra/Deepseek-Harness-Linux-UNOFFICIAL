@@ -79,7 +79,7 @@ Set `DSH_DESKTOP_LINUX_MAINTAINER="Name <email>"` to change the deb/rpm maintain
 
 ## What the patches change
 
-All changes are scoped to the Linux build. 0001–0020 keep the app 1:1 with the official one; 0021 and 0023 are the deliberate additions.
+All changes are scoped to the Linux build. 0001–0020 keep the app 1:1 with the official one; 0021 and 0023 are the deliberate additions, and 0024 is a bug fix that upstream does not have yet.
 
 | Patch | What it does |
 |---|---|
@@ -95,6 +95,7 @@ All changes are scoped to the Linux build. 0001–0020 keep the app 1:1 with the
 | 0020 | Turn on upstream's electron-updater for Linux when an https feed is configured (AppImage in place, deb/rpm through pkexec) |
 | 0021 | Add a **Don't ask again** checkbox to the welcome screen's API-key page, so **Set up later** can skip the sign-in prompt on every launch. Saving a key clears it. Signing out still shows the welcome screen. |
 | 0023 | Add **Open in a browser** under Settings → Remote connection. The app's own Host opens a second listener on one chosen address, so the window and browsers share the same live chats. Browsers sign in with upstream's token, QR code or pairing. |
+| 0024 | Size each reply from the token count the provider reported instead of a text-length guess. Without it, a nearly full session could be cut off after one token with "output token limit reached". Not Linux-specific; drop it once upstream fixes this. |
 
 Numbers 0014, 0015, 0018 and 0019 are intentionally unused. 0022 (a Linux wire name for the update feed) was retired at 0.3.0-rc.1, where upstream added the same thing. 0013 (system tray) and 0016 (in-page caption menubar) were retired at 0.4.0-alpha.1, where upstream added its own Linux tray and window caption.
 
