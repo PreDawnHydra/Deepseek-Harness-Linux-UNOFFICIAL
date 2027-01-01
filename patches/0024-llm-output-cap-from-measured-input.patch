@@ -1,0 +1,337 @@
+diff --git a/packages/compaction/compaction-basic/src/summarizer.ts b/packages/compaction/compaction-basic/src/summarizer.ts
+index 1e8c21cc..ba6b2dee 100644
+--- a/packages/compaction/compaction-basic/src/summarizer.ts
++++ b/packages/compaction/compaction-basic/src/summarizer.ts
+@@ -226,6 +226,7 @@ export async function summarizeWithLlm(
+     toolHistory: agent.session.toolHistory(),
+     ...input.tools === undefined ? {} : { tools: [...input.tools] },
+     maxTokens,
++    inputTokens: input.inputTokens + INSTRUCTION_TOKENS,
+     ...reasoningEffort === undefined ? {} : { reasoningEffort },
+     sessionId: agent.session.id,
+     purpose: 'compaction',
+diff --git a/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts b/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts
+index cf3ecefd..1b5a0c5b 100644
+--- a/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts
++++ b/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts
+@@ -3165,6 +3165,8 @@ describe('default one-shot summarizer', () => {
+     await expect(compact.runSummarize(promptInput('history', budget + 1), owner)).rejects.toBeInstanceOf(SummaryTooLargeError)
+     await expect(compact.runSummarize(promptInput('history', budget), owner)).resolves.toMatchObject({ maxTokens: 3_000 })
+     expect(adapter.lastOptions).toMatchObject({ maxTokens: 3_000 })
++    // The adapter fits the summary to the size measured here, not to its own estimate.
++    expect(adapter.lastOptions?.inputTokens).toBeGreaterThan(budget)
+     await expect(compact.runSummarize(promptInput('history', budget - 400), owner)).resolves.toMatchObject({ maxTokens: 3_300 })
+ 
+     // A window with room to spare leaves the configured cap as it is.
+diff --git a/packages/llm/llm-pi-ai/src/adapter.ts b/packages/llm/llm-pi-ai/src/adapter.ts
+index ba701a77..f321896f 100644
+--- a/packages/llm/llm-pi-ai/src/adapter.ts
++++ b/packages/llm/llm-pi-ai/src/adapter.ts
+@@ -45,7 +45,7 @@ import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attac
+ import { brandString } from '@deepseek-ai/dsh-brand'
+ import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
+ import type { ResolvedPiAiProviderProfile } from './config.ts'
+-import { requestImageTarget, toPiContext } from './context.ts'
++import { requestImageTarget, toPiContext, withMeasuredInput } from './context.ts'
+ import { resolveImageRequestBudget } from './image-policy.ts'
+ import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
+ import { toStreamChunks } from './stream.ts'
+@@ -478,9 +478,10 @@ export class PiAiAdapter extends LlmAdapter {
+         }, onReplayDegrade, updates.systemPromptUpdate === 'in-history', prefixDigests)
+       const manualThinking = model.reasoning && reasoning !== undefined && reasoning !== 'off'
+         && (model as Model<'anthropic-messages'>).compat?.forceAdaptiveThinking !== true
+-      const { context, digest } = bindThinkingToPrefix(converted, model.api, prefixDigests, manualThinking, (count) => {
++      const { context: bound, digest } = bindThinkingToPrefix(converted, model.api, prefixDigests, manualThinking, (count) => {
+         this.config.onThinkingOmitted?.({ provider: options.provider, model: options.model, count })
+       })
++      const context = options.inputTokens === undefined ? bound : withMeasuredInput(bound, options.inputTokens)
+       // The last response decides: pi-ai reports each one, and a call it
+       // resends ends on the response to the request it sent last.
+       let lastResponse: ProviderResponse | undefined
+diff --git a/packages/llm/llm-pi-ai/src/context.ts b/packages/llm/llm-pi-ai/src/context.ts
+index 82eef395..73fc0809 100644
+--- a/packages/llm/llm-pi-ai/src/context.ts
++++ b/packages/llm/llm-pi-ai/src/context.ts
+@@ -16,6 +16,7 @@ import type {
+   RequestImageAttachment,
+ } from '@deepseek-ai/dsh-attachment'
+ import type { Context as PiContext, ImageContent, Message as PiMessage, SystemMessage, TextContent, Tool as PiTool } from '@earendil-works/pi-ai'
++import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate'
+ import { toPiAssistant } from './replay.ts'
+ import type { PrefixDigests } from './prefix-binding.ts'
+ import { requestImageDimensions } from '@deepseek-ai/dsh-attachment'
+@@ -286,6 +287,29 @@ export function requestImageTarget(ref: ImageAttachmentRef, budget: PiImageReque
+   }
+ }
+ 
++/**
++ * State a request's measured input size on its pi-ai context. pi-ai lowers the
++ * output cap to the room its input leaves, and reads that input from the newest
++ * assistant message's usage plus an estimate of the messages after it. Replayed
++ * messages carry no usage, so pi-ai would otherwise price the whole history by
++ * text length and can overshoot until no output is left.
++ * @param context - converted request context; left unchanged.
++ * @param inputTokens - measured input size of the whole request.
++ * @returns a context pi-ai sizes at `inputTokens`, or `context` itself when it holds no assistant message.
++ */
++export function withMeasuredInput(context: PiContext, inputTokens: number): PiContext {
++  const index = context.messages.findLastIndex(message => message.role === 'assistant')
++  const message = context.messages[index]
++  if (message?.role !== 'assistant') return context
++  const trailingTokens = context.messages.slice(index + 1)
++    .reduce((total, later) => total + estimateMessageTokens(later), 0)
++  const tokens = Math.max(1, inputTokens - trailingTokens)
++  return {
++    ...context,
++    messages: context.messages.with(index, { ...message, usage: { ...message.usage, input: tokens, totalTokens: tokens } }),
++  }
++}
++
+ /**
+  * Convert text-only harness history to a synchronous pi-ai Context. Tool
+  * result names are recovered from preceding assistant tool calls.
+diff --git a/packages/llm/llm-pi-ai/tests/measured-input.spec.ts b/packages/llm/llm-pi-ai/tests/measured-input.spec.ts
+new file mode 100644
+index 00000000..2595217a
+--- /dev/null
++++ b/packages/llm/llm-pi-ai/tests/measured-input.spec.ts
+@@ -0,0 +1,44 @@
++/** pi-ai output caps for requests that carry a measured input size. */
++
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { Context } from '@deepseek-ai/cordis'
++import LlmRuntime, { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
++import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
++import { assemble } from './assemble.ts'
++import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
++
++beforeEach(() => { vi.stubEnv('PI_TEST_KEY', 'test-key') })
++afterEach(async () => {
++  vi.unstubAllEnvs()
++  await closeMockServers()
++})
++
++async function harness(baseURL: string): Promise<Context> {
++  const ctx = new Context()
++  await ctx.use(LlmRuntime)
++  await ctx.use(LlmPiAi, {
++    providers: { deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL, models: [{ id: 'deepseek-flash', contextWindow: 262_144 }] } },
++  })
++  return ctx
++}
++
++it('sizes the output cap from the measured input of a nearly full conversation', async () => {
++  const server = await mockServer([{ events: textEvents }])
++  const ctx = await harness(server.url)
++  // Priced by length this text overfills the window; the provider counted 229,090 tokens.
++  const messages = [
++    createUserMessage({ content: [{ type: 'text', text: 'a'.repeat(900_000) }], source: { kind: 'user' } }),
++    createAssistantMessage({ content: [{ type: 'text', text: 'a'.repeat(3_000) }], source: { provider: 'deepseek', model: 'deepseek-flash' } }),
++    createUserMessage({ content: [{ type: 'text', text: 'a'.repeat(3_500) }], source: { kind: 'user' } }),
++  ]
++  await assemble(ctx, { model: 'deepseek-flash', messages, inputTokens: 229_090 })
++  expect(server.requests[0]).toMatchObject({ max_tokens: 262_144 - 229_090 - 4_096 })
++})
++
++it('leaves a measured request without an assistant message to the text-length estimate', async () => {
++  const server = await mockServer([{ events: textEvents }])
++  const ctx = await harness(server.url)
++  const messages = [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })]
++  await assemble(ctx, { model: 'deepseek-flash', messages, maxTokens: 77, inputTokens: 5 })
++  expect(server.requests[0]).toMatchObject({ max_tokens: 77 })
++})
+diff --git a/packages/llm/llm/src/index.ts b/packages/llm/llm/src/index.ts
+index d214f8d3..cdf2e472 100644
+--- a/packages/llm/llm/src/index.ts
++++ b/packages/llm/llm/src/index.ts
+@@ -78,6 +78,14 @@ declare module '@deepseek-ai/cordis' {
+      */
+     'llm/stream'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>
+ 
++    /**
++     * Ask for the measured input size of one request that does not carry
++     * `inputTokens`. Without an answer, output caps use a text-length estimate.
++     * @param options - the exact request passed to {@link LlmRuntime.stream}; listeners read it, never change it.
++     * @returns the input size in tokens, or `undefined` when the listener cannot measure this request.
++     * @mode bail
++     */
++    'llm/input-tokens'(this: LlmRuntime, options: GenerateOptions): number | undefined
+   }
+ }
+ 
+@@ -1124,6 +1132,11 @@ export class LlmRuntime extends TypertRemoteService {
+         }
+         if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions)
+       }
++      const inputTokens = options.inputTokens ?? this.ctx.bail(this, 'llm/input-tokens', options)
++      if (inputTokens !== undefined && projectedOptions.inputTokens === undefined) {
++        projectedOptions = { ...projectedOptions, inputTokens }
++        if (Object.isFrozen(resolvedOptions)) Object.freeze(projectedOptions)
++      }
+       const maxTokens = fitOutputCap(projectedOptions, modelInfo.context?.contextWindow)
+       if (maxTokens !== undefined && projectedOptions.maxTokens !== undefined && maxTokens < projectedOptions.maxTokens) {
+         projectedOptions = { ...projectedOptions, maxTokens }
+diff --git a/packages/llm/llm/src/output-cap.ts b/packages/llm/llm/src/output-cap.ts
+index 47360338..304a0666 100644
+--- a/packages/llm/llm/src/output-cap.ts
++++ b/packages/llm/llm/src/output-cap.ts
+@@ -108,15 +108,15 @@ export function fittedRequestCap(maxTokens: number, contextWindow: number, input
+ 
+ /**
+  * Compute the output cap for one request inside its model's context window.
+- * @param options - request fields (`system`, `messages`, `tools`, `maxTokens`).
++ * @param options - request fields (`system`, `messages`, `tools`, `maxTokens`, and the measured `inputTokens`, estimated when absent).
+  * @param contextWindow - context window of the request's model, if known.
+  * @returns the fitted cap, or `options.maxTokens` unchanged when `maxTokens` or `contextWindow` is absent.
+  */
+ export function fitOutputCap(
+-  options: Pick<GenerateOptions, 'system' | 'messages' | 'tools' | 'maxTokens'>,
++  options: Pick<GenerateOptions, 'system' | 'messages' | 'tools' | 'maxTokens' | 'inputTokens'>,
+   contextWindow: number | undefined,
+ ): number | undefined {
+   const configured = options.maxTokens
+   if (configured === undefined || contextWindow === undefined) return configured
+-  return fittedRequestCap(configured, contextWindow, estimateRequestInputTokens(options))
++  return fittedRequestCap(configured, contextWindow, options.inputTokens ?? estimateRequestInputTokens(options))
+ }
+diff --git a/packages/llm/llm/src/types.ts b/packages/llm/llm/src/types.ts
+index e7f4db4e..388986ed 100644
+--- a/packages/llm/llm/src/types.ts
++++ b/packages/llm/llm/src/types.ts
+@@ -602,6 +602,12 @@ export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {
+   toolHistory?: ToolHistory
+   temperature?: number
+   maxTokens?: number
++  /**
++   * Measured size of this request's input in tokens. Output caps are fitted to
++   * the room it leaves in the context window instead of a text-length estimate.
++   * `LlmRuntime` fills an absent value from the `llm/input-tokens` event.
++   */
++  inputTokens?: number
+   /**
+    * Stop sequences: generation halts as soon as the model produces any one of
+    * these strings (adapters map to the provider's stop field, e.g. OpenAI
+diff --git a/packages/llm/llm/tests/measured-input.spec.ts b/packages/llm/llm/tests/measured-input.spec.ts
+new file mode 100644
+index 00000000..fe08ac53
+--- /dev/null
++++ b/packages/llm/llm/tests/measured-input.spec.ts
+@@ -0,0 +1,49 @@
++/** Unit tests for output caps fitted to a measured input size in {@link @deepseek-ai/dsh-llm}. */
++
++import { expect, it } from 'vitest'
++import { Context } from '@deepseek-ai/cordis'
++import LlmRuntime, { createUserMessage, LlmAdapter } from '../src/index.ts'
++import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '../src/index.ts'
++import { fitOutputCap } from '../src/output-cap.ts'
++
++/** Records every request it receives on a route with a 10,000-token context window. */
++class RecordingAdapter extends LlmAdapter {
++  readonly sent: GenerateOptions[] = []
++
++  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
++    return Promise.resolve({ provider, id: model, name: model, context: { contextWindow: 10_000 } })
++  }
++
++  override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
++    this.sent.push(options)
++    yield { type: 'finish', reason: { kind: 'stop' } }
++  }
++}
++
++it('fits the cap to a measured input size instead of the estimate', () => {
++  const messages = [createUserMessage({ content: [{ type: 'text', text: 'a'.repeat(40_000) }], source: { kind: 'user' } })]
++  expect(fitOutputCap({ messages, maxTokens: 3_000, inputTokens: 2_000 }, 4_000)).toBe(1_500)
++})
++
++it('asks llm/input-tokens once per request and prefers the size a request carries', async () => {
++  const ctx = new Context()
++  await ctx.use(LlmRuntime)
++  const adapter = new RecordingAdapter()
++  ctx.llm.registerAdapter(['fitted'], adapter)
++  const asked: GenerateOptions[] = []
++  ctx.on('llm/input-tokens', (options) => {
++    asked.push(options)
++    return 6_000
++  })
++  try {
++    const messages = [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })]
++    const request = Object.freeze({ provider: 'fitted', model: 'fitted', messages, maxTokens: 4_000 })
++    for await (const _ of ctx.llm.stream(request)) { /* drain */ }
++    for await (const _ of ctx.llm.stream({ ...request, inputTokens: 8_000 })) { /* drain */ }
++    expect(asked).toHaveLength(1)
++    expect(asked[0]).toBe(request)
++    expect(adapter.sent.map(options => [options.inputTokens, options.maxTokens])).toEqual([[6_000, 3_000], [8_000, 1_500]])
++  } finally {
++    await ctx.fiber.dispose()
++  }
++})
+diff --git a/packages/llm/token-meter/src/index.ts b/packages/llm/token-meter/src/index.ts
+index 946a7ca1..a8d33d21 100644
+--- a/packages/llm/token-meter/src/index.ts
++++ b/packages/llm/token-meter/src/index.ts
+@@ -7,6 +7,7 @@
+ import { Context, Service } from '@deepseek-ai/cordis'
+ import type {} from '@deepseek-ai/dsh-compaction-image-offload/projection'
+ import z from '@deepseek-ai/schemastery'
++import { isAgentLoopRequest } from '@deepseek-ai/dsh-llm'
+ import type { LlmImageRequestPricing, LlmRuntime, Message, TokenUsage } from '@deepseek-ai/dsh-llm'
+ import { deepFreeze } from '@deepseek-ai/dsh-util-values'
+ import type {
+@@ -111,6 +112,15 @@ export class TokenMeter extends Service {
+     ctx.on('session/event', (session) => {
+       if (this.states.has(session)) this._sync(session)
+     })
++
++    // Output caps and compaction then read one measurement, so the room that
++    // compaction keeps free is the room a reply gets. Only a loop-built request
++    // is the session surface this service measures.
++    ctx.on('llm/input-tokens', (options) => {
++      if (options.sessionId === undefined || !isAgentLoopRequest(options)) return
++      const session = ctx.get('sessions')?.get(options.sessionId)
++      return session === undefined ? undefined : this.measure(session).totalTokens
++    })
+   }
+ 
+   /**
+diff --git a/packages/llm/token-meter/tests/measured-input.spec.ts b/packages/llm/token-meter/tests/measured-input.spec.ts
+new file mode 100644
+index 00000000..e6888d6f
+--- /dev/null
++++ b/packages/llm/token-meter/tests/measured-input.spec.ts
+@@ -0,0 +1,35 @@
++/** Token-meter answers to the `llm/input-tokens` event. */
++
++import { expect, it } from 'vitest'
++import { Context } from '@deepseek-ai/cordis'
++import { brandString } from '@deepseek-ai/dsh-brand'
++import LlmRuntime, { createUserMessage, markAgentLoopRequest } from '@deepseek-ai/dsh-llm'
++import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
++import type { SessionId } from '@deepseek-ai/dsh-session'
++import SessionStore from '@deepseek-ai/dsh-session-store'
++import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
++import TokenMeter from '@deepseek-ai/dsh-token-meter'
++import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
++
++it('answers with the session measurement for loop-built requests only', async () => {
++  const ctx = new Context()
++  await ctx.use(LlmRuntime)
++  await ctx.use(SessionStore)
++  await ctx.use(MemorySessionDataService)
++  await ctx.use(SessionProjectionRegistry)
++  await ctx.use(TokenMeter)
++  const session = await createLiveSession(ctx, { id: brandString<SessionId>('measured-input') })
++  session.append('user/message', createUserMessage({
++    content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' },
++  }), { surfaceOp: 'append' })
++  const measured = ctx.tokenMeter.measure(session).totalTokens
++  const ask = (options: GenerateOptions): number | undefined => ctx.bail(ctx.llm, 'llm/input-tokens', options)
++  const request = { provider: 'mock', model: 'mock', messages: [], sessionId: session.id }
++
++  expect(measured).toBeGreaterThan(0)
++  expect(ask(markAgentLoopRequest({ ...request }))).toBe(measured)
++  expect(ask({ ...request })).toBeUndefined()
++  expect(ask(markAgentLoopRequest({ provider: 'mock', model: 'mock', messages: [] }))).toBeUndefined()
++  expect(ask(markAgentLoopRequest({ ...request, sessionId: brandString<SessionId>('unknown') }))).toBeUndefined()
++  await ctx.fiber.dispose()
++})
